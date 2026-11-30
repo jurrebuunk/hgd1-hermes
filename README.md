@@ -213,7 +213,7 @@ namespace: that agent's namespace. Its `stringData` keys are:
 - `HERMES_DASHBOARD_SESSION_TOKEN`: a separate native management token.
 - `A2A_PEER_TOKENS`: `jurre:<separate-random-token>`.
 
-Select an enabled Bifrost model in `config.yaml` (Bitch: `subscriptions/gpt-6-luna`).
+Select an enabled Bifrost model in `config.yaml` (Bitch: `subscriptions/gpt-6.2-astra`).
 There are no dummy credentials. Missing Secret = pod cannot start.
 
 Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/how-to/build-an-app/):

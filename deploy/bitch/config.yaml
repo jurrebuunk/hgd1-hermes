@@ -4,7 +4,7 @@
 model:
   provider: custom
   base_url: http://api.bifrost.svc.cluster.local/v1
-  default: subscriptions/gpt-6-luna
+  default: subscriptions/gpt-6.2-astra
   api_mode: chat_completions
 
 terminal:
