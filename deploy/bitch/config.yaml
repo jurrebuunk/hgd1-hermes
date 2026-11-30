@@ -20,6 +20,11 @@ onboarding:
 security:
   redact_secrets: true
 
+# Full autonomy inside its own pod: nobody can answer approval prompts over the
+# API, so "manual" would just stall or deny commands. The pod is the sandbox.
+approvals:
+  mode: "off"
+
 gateway:
   # One agent/home per deployment. Do not serve sibling profiles implicitly.
   multiplex_profiles: false
@@ -34,12 +39,12 @@ gateway:
       extra:
         port: 9900
 
-# No Telegram/Discord/Slack/etc. and no paid auxiliary tool backends.
-# Add MCP servers, providers, tools, and peer agents here as needed.
+# No Telegram/Discord/Slack/etc. and no paid auxiliary tool backends (web uses
+# Hermes's keyless search). Add MCP servers, providers, tools, and peers here.
 platform_toolsets:
-  cli: [terminal, file, skills, todo, a2a]
-  api_server: [terminal, file, skills, todo, a2a]
-  a2a: [terminal, file, skills, todo, a2a]
+  cli: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
+  api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
+  a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
 
 mcp_servers: {}
 a2a_agents: {}

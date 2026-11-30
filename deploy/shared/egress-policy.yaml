@@ -19,3 +19,9 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: bifrost }
           podSelector: { matchLabels: { app: bifrost } }
       ports: [{ protocol: TCP, port: 8081 }]
+    # The internet, not the site or other private addresses (as the platform's
+    # default), and no other cluster workloads besides Bifrost.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10]

@@ -15,7 +15,7 @@ deploy/
     s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
     ingress-policy.yaml         # who may call the agent APIs
-    egress-policy.yaml          # agent may call DNS + Bifrost (+ S3 for backups)
+    egress-policy.yaml          # agent may call DNS, Bifrost, the internet (+ S3 for backups)
   bitch/                        # only this agent's settings
     kustomization.yaml
     namespace.yaml
@@ -170,10 +170,11 @@ Initially only peer `jurre` is trusted. The Secret stores
 workload patch. Do not share the management or OpenAI API token as an A2A token.
 
 Inbound A2A works independently of outbound delegation. Bitch currently has no
-configured peers and may only initiate connections to DNS/Bifrost. To let it
-call another agent, configure that peer in `config.yaml` and add the necessary
-outbound NetworkPolicy grant (and the destination's inbound grant). Webhook
-callbacks also need an explicit outbound grant. Replies on existing inbound
+configured peers and may initiate connections to DNS, Bifrost, S3 and the
+internet, but not to other cluster workloads or the site. To let it call another
+agent, configure that peer in `config.yaml` and add the necessary outbound
+NetworkPolicy grant (and the destination's inbound grant). Webhooks on the
+internet need nothing extra; cluster-internal callbacks need an explicit grant. Replies on existing inbound
 connections do not need an extra egress rule.
 
 ### 4. Native client and local development
@@ -220,8 +221,8 @@ Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/
 
 1. Publish this repo; copy `flux.yaml` to `hgd1-k8s/apps/hermes.yaml` and register
    that file in `apps/kustomization.yaml`. Flux includes the platform's existing
-   `components/`; the shared Hermes component uses its egress default, narrowed
-   to DNS/Bifrost rather than retaining broad cluster/internet access.
+   `components/`; the shared Hermes component narrows its egress default to
+   DNS, Bifrost and the internet (no other cluster workloads, no site).
 2. Add the encrypted credentials and select the model.
 3. Remove `suspend: true` from the Flux pointer when ready. Commit/push; Flux
    applies `./deploy`. No manual `kubectl apply` or additional deployment layer.
