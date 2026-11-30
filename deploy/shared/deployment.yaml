@@ -29,6 +29,8 @@ spec:
           env:
             - { name: HERMES_MANAGED_DIR, value: /etc/hermes }
             - { name: HERMES_DASHBOARD, value: "0" }
+            # Hermes only sends OPENAI_API_KEY (the Bifrost key) to this exact URL.
+            - { name: OPENAI_BASE_URL, value: http://api.bifrost.svc.cluster.local/v1 }
             - { name: HERMES_UID, value: "10000" }
             - { name: HERMES_GID, value: "10000" }
             - name: API_SERVER_MODEL_NAME
