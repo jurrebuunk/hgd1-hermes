@@ -19,6 +19,20 @@ spec:
       # State lives in s3://hermes-state/<namespace>/: files/ (the home, incl.
       # workspace and repos) and db/ (consistent SQLite snapshots).
       initContainers:
+        # emptyDir is created root-owned with mode 0777; Hermes refuses to run
+        # Kanban workers in a home other users can write to.
+        - name: home-perms
+          image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+          command: [sh, -ec, "chown 10000:10000 /opt/data && chmod 0755 /opt/data"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL], add: [CHOWN, FOWNER] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - { name: home, mountPath: /opt/data }
         # Before Hermes starts: pull the last backup into the empty home.
         # Any S3 error fails the pod, so a failed restore never gets backed up.
         - name: restore
