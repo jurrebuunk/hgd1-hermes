@@ -113,6 +113,7 @@ spec:
               - /cron/*.db
               - /cron/*.db-*
               - /SOUL.md
+              - /HERMES.md
               - /logs/**
               - /image_cache/**
               - /audio_cache/**
@@ -219,6 +220,8 @@ spec:
             - { name: config, mountPath: /etc/hermes, readOnly: true }
             - { name: config, mountPath: /opt/data/SOUL.md, subPath: SOUL.md, readOnly: true }
             - { name: nix, mountPath: /nix }
+            # Shared environment notes; Hermes loads HERMES.md from its working dir.
+            - { name: environment, mountPath: /opt/data/HERMES.md, subPath: HERMES.md, readOnly: true }
             - { name: nix-wrappers, mountPath: /opt/nix-wrappers, readOnly: true }
       volumes:
         # A cache of S3 (restore + backup above), per the platform's state rules:
@@ -232,6 +235,8 @@ spec:
         # The wrappers keep the store near 5 GB; 10 Gi leaves room for one big shell.
         - name: nix
           emptyDir: { sizeLimit: 10Gi }
+        - name: environment
+          configMap: { name: hermes-environment }
         - name: nix-wrappers
           configMap:
             name: nix-wrappers

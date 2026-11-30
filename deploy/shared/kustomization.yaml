@@ -13,3 +13,5 @@ patches:
 configMapGenerator:
   - name: nix-wrappers
     files: [nix/wrapper]
+  - name: hermes-environment
+    files: [HERMES.md]

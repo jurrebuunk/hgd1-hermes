@@ -11,7 +11,9 @@ deploy/
   bifrost-access.yaml           # agents may call Bifrost's inference proxy
   shared/                       # reusable Kustomize component
     kustomization.yaml
-    deployment.yaml             # Hermes + S3 restore/backup of its home
+    deployment.yaml             # Hermes + S3 restore/backup of its home + Nix
+    nix/wrapper                 # nix* wrappers that garbage-collect over budget
+    HERMES.md                   # environment notes every agent loads (Nix, home)
     s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
     ingress-policy.yaml         # who may call the agent APIs
@@ -257,3 +259,18 @@ kubectl -n hermes-bitch logs deploy/hermes -c backup    # "backup ok <time>"
 
 To start an agent from scratch: scale it to 0, delete its prefix in the bucket,
 scale back to 1. Deleting an agent's folder does **not** delete its backup.
+
+## Nix
+
+Every agent has single-user Nix (flakes on) for dev shells and any package, and
+`shared/HERMES.md` (loaded into every agent's context) tells it so. `SOUL.md`
+stays personality only.
+
+- `/nix` is the pod's own scratch volume (`emptyDir`, limit 10 Gi), deleted with
+  the pod and **not** backed up: packages are re-fetched from cache.nixos.org when
+  needed. Tool caches (`XDG_CACHE_HOME`) live in `/nix/cache`.
+- `nix`, `nix-shell`, `nix-build` and `nix-env` are wrappers (`shared/nix/wrapper`)
+  that collect garbage before running when the store exceeds `NIX_STORE_BUDGET_MB`
+  (5120) and empty `/nix/cache` past 1 GB. They run in the agent's container, so
+  GC sees what its shells use, and only when the agent uses Nix: no timer.
+- No build sandbox (`sandbox = false`, unprivileged pod).
