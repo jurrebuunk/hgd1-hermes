@@ -4,7 +4,9 @@ resources:
   - deployment.yaml
   - service.yaml
   - ingress-policy.yaml
+  - s3-credentials.sops.yaml
 components:
   - ../../components/egress/default
+  - ../../components/egress/s3   # state backups to s3.lan.buunk.org
 patches:
   - path: egress-policy.yaml

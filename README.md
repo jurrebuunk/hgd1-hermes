@@ -11,16 +11,17 @@ deploy/
   bifrost-access.yaml           # agents may call Bifrost's inference proxy
   shared/                       # reusable Kustomize component
     kustomization.yaml
-    deployment.yaml
+    deployment.yaml             # Hermes + S3 restore/backup of its home
+    s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
     ingress-policy.yaml         # who may call the agent APIs
-    egress-policy.yaml          # agent may call DNS + Bifrost
+    egress-policy.yaml          # agent may call DNS + Bifrost (+ S3 for backups)
   bitch/                        # only this agent's settings
     kustomization.yaml
     namespace.yaml
     config.yaml
     SOUL.md
-    # credentials.sops.yaml     # add when credentials exist
+    credentials.sops.yaml       # Bifrost key + agent API/A2A tokens
 ```
 
 ## Change an agent
@@ -228,7 +229,30 @@ Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/
 To render locally, follow the cluster docs: copy `../hgd1-k8s/components` to
 `./components` (gitignored), then `kustomize build deploy`.
 
-**Deployed (Bitch, `subscriptions/claude-haiku-5-5`). Test state only:** the home uses `emptyDir`, so pod replacement
-loses sessions, learned memory and workspace. hgd1 forbids single-node app PVCs
-and Hermes has no PostgreSQL backend. Durable storage remains unresolved; this
-must not be presented as the permanent personal-agent setup.
+## State (S3)
+
+Hermes only stores state as local files (SQLite databases, memory, skills,
+workspace, cloned repos), and the platform allows neither single-node PVCs nor
+Ceph block volumes. So the home is an `emptyDir` **cache of S3**, built into the
+shared Deployment, so every agent gets it with no per-agent settings:
+
+- **`restore`** (init container, before Hermes starts): copies
+  `s3://hermes-state/<namespace>/` into the empty home. Any S3 error fails the
+  pod rather than starting (and later backing up) an empty agent.
+- **`backup`** (sidecar): every 10 minutes, and once more after Hermes has
+  stopped, snapshots the SQLite databases (`db/`) and syncs the rest of the
+  home (`files/`), uploading only changes. Skipped: logs, image/audio caches,
+  lock/socket/pid files and `SOUL.md` (from Git).
+
+If the node dies, at most ~10 minutes are lost. A normal restart or rollout
+loses nothing. Bucket `hermes-state` (quota 50G) belongs to S3 user `hermes`
+(`labctl s3 user create hermes`, `labctl s3 bucket create hermes-state --owner hermes`).
+All agents share that credential; each writes below its own namespace.
+
+```sh
+kubectl -n hermes-bitch logs deploy/hermes -c restore   # what came back
+kubectl -n hermes-bitch logs deploy/hermes -c backup    # "backup ok <time>"
+```
+
+To start an agent from scratch: scale it to 0, delete its prefix in the bucket,
+scale back to 1. Deleting an agent's folder does **not** delete its backup.

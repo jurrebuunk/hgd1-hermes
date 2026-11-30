@@ -12,9 +12,105 @@ spec:
       labels: { app: hermes }
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 120
+      # Hermes stops first, then the backup sidecar makes its final upload.
+      terminationGracePeriodSeconds: 180
       securityContext:
         seccompProfile: { type: RuntimeDefault }
+      # State lives in s3://hermes-state/<namespace>/: files/ (the home, incl.
+      # workspace and repos) and db/ (consistent SQLite snapshots).
+      initContainers:
+        # Before Hermes starts: pull the last backup into the empty home.
+        # Any S3 error fails the pod, so a failed restore never gets backed up.
+        - name: restore
+          image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+          command:
+            - sh
+            - -ec
+            - |
+              cp /usr/local/bin/rclone /tools/rclone
+              dirs=$(rclone lsf --dirs-only "s3:$BUCKET")
+              if printf '%s\n' "$dirs" | grep -qx "$POD_NAMESPACE/"; then
+                rclone copy --fast-list "s3:$BUCKET/$POD_NAMESPACE/files" /opt/data
+                rclone copy --fast-list "s3:$BUCKET/$POD_NAMESPACE/db" /opt/data
+                echo "restored s3:$BUCKET/$POD_NAMESPACE"
+              else
+                echo "no backup for $POD_NAMESPACE yet; starting empty"
+              fi
+              touch /tools/restored
+          envFrom: &s3-env
+            - secretRef: { name: hermes-s3 }
+          env: &rclone-env
+            - { name: BUCKET, value: hermes-state }
+            - { name: HOME, value: /tmp }
+            - { name: RCLONE_CONFIG_S3_TYPE, value: s3 }
+            - { name: RCLONE_CONFIG_S3_PROVIDER, value: Ceph }
+            - { name: RCLONE_CONFIG_S3_ENV_AUTH, value: "true" }
+            - { name: RCLONE_CONFIG_S3_ENDPOINT, value: https://s3.lan.buunk.org }
+            - { name: RCLONE_CONFIG_S3_REGION, value: us-east-1 }
+            - { name: RCLONE_CONFIG_S3_FORCE_PATH_STYLE, value: "true" }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          securityContext: &backup-security
+            runAsUser: 10000
+            runAsGroup: 10000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources: &backup-resources
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: home, mountPath: /opt/data }
+            - { name: tools, mountPath: /tools }
+        # Sidecar: every 10 minutes, and once more after Hermes has stopped,
+        # snapshot the SQLite databases and sync the home to S3 (changes only).
+        # Uses the Hermes image for its Python/SQLite, plus restore's rclone.
+        - name: backup
+          image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+          restartPolicy: Always
+          command:
+            - sh
+            - -ec
+            - |
+              [ -f /tools/restored ] || { echo "no restore marker; refusing to back up"; exit 1; }
+              cat > /snap/filters <<'EOF'
+              - /*.db
+              - /*.db-*
+              - /cron/*.db
+              - /cron/*.db-*
+              - /SOUL.md
+              - /logs/**
+              - /image_cache/**
+              - /audio_cache/**
+              - *.lock
+              - *.sock
+              - *.pid
+              EOF
+              backup() {
+                rm -rf /snap/db && /opt/hermes/.venv/bin/python3 -c '
+              import glob, os, sqlite3
+              for path in glob.glob("/opt/data/*.db") + glob.glob("/opt/data/cron/*.db"):
+                  out = "/snap/db/" + os.path.relpath(path, "/opt/data")
+                  os.makedirs(os.path.dirname(out), exist_ok=True)
+                  src, dst = sqlite3.connect(path, timeout=60), sqlite3.connect(out)
+                  src.backup(dst)
+                  dst.close(); src.close()
+              ' &&
+                /tools/rclone sync --fast-list --checksum /snap/db "s3:$BUCKET/$POD_NAMESPACE/db" &&
+                /tools/rclone sync --fast-list --checksum --filter-from /snap/filters /opt/data "s3:$BUCKET/$POD_NAMESPACE/files" &&
+                echo "backup ok $(date -u +%FT%TZ)" || echo "backup FAILED $(date -u +%FT%TZ)"
+              }
+              trap 'backup; exit 0' TERM
+              while :; do sleep 600 & wait $!; backup; done
+          envFrom: *s3-env
+          env: *rclone-env
+          securityContext: *backup-security
+          resources: *backup-resources
+          volumeMounts:
+            # Writable: SQLite readers of a WAL database need its -shm file.
+            - { name: home, mountPath: /opt/data }
+            - { name: tools, mountPath: /tools, readOnly: true }
+            - { name: snap, mountPath: /snap }
       containers:
         - name: hermes
           image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
@@ -72,8 +168,13 @@ spec:
             - { name: config, mountPath: /etc/hermes, readOnly: true }
             - { name: config, mountPath: /opt/data/SOUL.md, subPath: SOUL.md, readOnly: true }
       volumes:
-        # Test-only: state is lost on pod replacement. No unsafe local-path PVC.
+        # A cache of S3 (restore + backup above), per the platform's state rules:
+        # no local-path PVC. At most ~10 minutes are lost if the node dies.
         - name: home
           emptyDir: { sizeLimit: 5Gi }
+        - name: tools
+          emptyDir: { sizeLimit: 128Mi }
+        - name: snap
+          emptyDir: { sizeLimit: 2Gi }
         - name: config
           configMap: { name: hermes-config }
