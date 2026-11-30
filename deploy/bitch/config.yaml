@@ -25,6 +25,16 @@ security:
 approvals:
   mode: "off"
 
+# Nothing starts on its own: work only begins from a request (chat, API, A2A,
+# webhook). No cron tool (the scheduler then has no jobs to fire), and no
+# idle-time skill curator.
+curator:
+  enabled: false
+
+# The board's embedded dispatcher picks up ready tasks every minute, one at a time.
+kanban:
+  max_in_progress: 1
+
 gateway:
   # One agent/home per deployment. Do not serve sibling profiles implicitly.
   multiplex_profiles: false
@@ -42,9 +52,9 @@ gateway:
 # No Telegram/Discord/Slack/etc. and no paid auxiliary tool backends (web uses
 # Hermes's keyless search). Add MCP servers, providers, tools, and peers here.
 platform_toolsets:
-  cli: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
-  api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
-  a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, cronjob, delegation, a2a]
+  cli: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
+  api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
+  a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
 
 mcp_servers: {}
 a2a_agents: {}
