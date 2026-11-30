@@ -1,4 +1,4 @@
-# Copy to hgd1-k8s/apps/hermes.yaml once this repository has been published.
+# Copy of hgd1-k8s/apps/hermes.yaml.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
@@ -19,9 +19,6 @@ metadata:
   name: hermes
   namespace: flux-system
 spec:
-  # Explicit staging gate: publish repo + add encrypted credentials + choose model,
-  # then remove this flag. No live deployment is attempted by merely integrating.
-  suspend: true
   interval: 10m
   retryInterval: 1m
   timeout: 10m
