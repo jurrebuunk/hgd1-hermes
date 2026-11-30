@@ -1,0 +1,14 @@
+#!/bin/sh
+# Mounted as nix, nix-shell, nix-build and nix-env ahead of the real ones in
+# PATH: collect garbage first when /nix is over its budget, then run the tool.
+# Runs in the agent's own container, so GC sees the store paths its running
+# shells use; nothing runs on a timer.
+budget=${NIX_STORE_BUDGET_MB:-5120}
+used=$(du -sm /nix/store 2>/dev/null | cut -f1)
+if [ "${used:-0}" -gt "$budget" ]; then
+  echo "nix: store at ${used} MB (budget ${budget} MB), collecting garbage" >&2
+  /nix/var/nix/profiles/default/bin/nix-collect-garbage --delete-older-than 1d >/dev/null 2>&1 || true
+fi
+cache=$(du -sm /nix/cache 2>/dev/null | cut -f1)
+[ "${cache:-0}" -gt 1024 ] && rm -rf /nix/cache/* 2>/dev/null
+exec "/nix/var/nix/profiles/default/bin/${0##*/}" "$@"

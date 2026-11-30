@@ -33,6 +33,26 @@ spec:
             limits: { memory: 64Mi }
           volumeMounts:
             - { name: home, mountPath: /opt/data }
+        # Nix, single-user and owned by hermes, in its own /nix volume: a cache
+        # outside the backed-up home, re-downloaded from cache.nixos.org on restart.
+        - name: nix-install
+          image: nixos/nix:2.35.6@sha256:b49cb33f3a7e5cf3933ad8774529de0e3807ec5cf54987aa7ccdfb49f2fc55ed
+          command:
+            - sh
+            - -ec
+            - |
+              cp -a /nix/. /target/
+              mkdir -p /target/cache
+              chown -R 10000:10000 /target
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: nix, mountPath: /target }
         # Before Hermes starts: pull the last backup into the empty home.
         # Any S3 error fails the pod, so a failed restore never gets backed up.
         - name: restore
@@ -96,6 +116,10 @@ spec:
               - /logs/**
               - /image_cache/**
               - /audio_cache/**
+              - /.cache/**
+              - /.nix-profile
+              - /.nix-defexpr/**
+              - /.local/state/nix/**
               - *.lock
               - *.sock
               - *.pid
@@ -152,6 +176,19 @@ spec:
             - { name: A2A_HOST, value: "0.0.0.0" }
             - { name: A2A_PUBLIC_URL, value: "http://hermes.$(POD_NAMESPACE).svc.cluster.local:9900" }
             - { name: A2A_TRUSTED_PEERS, value: jurre }
+            # Nix: GC-guarded wrappers first, then the real tools.
+            - name: PATH
+              value: /opt/nix-wrappers:/nix/var/nix/profiles/default/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            - { name: NIX_STORE_BUDGET_MB, value: "5120" }
+            - { name: NIX_SSL_CERT_FILE, value: /nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt }
+            - { name: NIX_PATH, value: "nixpkgs=flake:nixpkgs" }
+            # Tool caches (nix, pip, ...) belong with the store, not in the backed-up home.
+            - { name: XDG_CACHE_HOME, value: /nix/cache }
+            - name: NIX_CONFIG
+              value: |
+                experimental-features = nix-command flakes
+                build-users-group =
+                sandbox = false
           ports:
             - { name: native, containerPort: 9119 }
             - { name: openai, containerPort: 8642 }
@@ -181,6 +218,8 @@ spec:
             - { name: home, mountPath: /opt/data }
             - { name: config, mountPath: /etc/hermes, readOnly: true }
             - { name: config, mountPath: /opt/data/SOUL.md, subPath: SOUL.md, readOnly: true }
+            - { name: nix, mountPath: /nix }
+            - { name: nix-wrappers, mountPath: /opt/nix-wrappers, readOnly: true }
       volumes:
         # A cache of S3 (restore + backup above), per the platform's state rules:
         # no local-path PVC. At most ~10 minutes are lost if the node dies.
@@ -190,5 +229,17 @@ spec:
           emptyDir: { sizeLimit: 128Mi }
         - name: snap
           emptyDir: { sizeLimit: 2Gi }
+        # The wrappers keep the store near 5 GB; 10 Gi leaves room for one big shell.
+        - name: nix
+          emptyDir: { sizeLimit: 10Gi }
+        - name: nix-wrappers
+          configMap:
+            name: nix-wrappers
+            defaultMode: 0555
+            items:
+              - { key: wrapper, path: nix }
+              - { key: wrapper, path: nix-shell }
+              - { key: wrapper, path: nix-build }
+              - { key: wrapper, path: nix-env }
         - name: config
           configMap: { name: hermes-config }

@@ -10,3 +10,6 @@ components:
   - ../../components/egress/s3   # state backups to s3.lan.buunk.org
 patches:
   - path: egress-policy.yaml
+configMapGenerator:
+  - name: nix-wrappers
+    files: [nix/wrapper]
