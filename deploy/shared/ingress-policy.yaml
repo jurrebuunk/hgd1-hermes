@@ -1,0 +1,19 @@
+# Apps must opt in at BOTH namespace and pod level, then authenticate.
+# This allows agent APIs, not the native management backend on 9119.
+# No public ingress, Traefik, cloudflared, NodePort, or LoadBalancer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hermes-api-clients
+spec:
+  podSelector: { matchLabels: { app: hermes } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { hermes.buunk.org/client: "true" }
+          podSelector:
+            matchLabels: { hermes.buunk.org/client: "true" }
+      ports:
+        - { protocol: TCP, port: 8642 }
+        - { protocol: TCP, port: 9900 }

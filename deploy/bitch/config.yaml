@@ -1,0 +1,45 @@
+# Administrator-managed scope: mounted read-only at /etc/hermes/config.yaml.
+# These leaves take precedence over mutable home config and client-side changes.
+# Bifrost's configured provider is 'subscriptions'; select a real model ID before testing.
+model:
+  provider: custom
+  base_url: http://api.bifrost.svc.cluster.local/v1
+  default: subscriptions/REPLACE_WITH_ENABLED_MODEL
+  api_mode: chat_completions
+
+terminal:
+  backend: local
+  cwd: /opt/data
+
+webapp:
+  enabled: false
+
+onboarding:
+  run: false
+
+security:
+  redact_secrets: true
+
+gateway:
+  # One agent/home per deployment. Do not serve sibling profiles implicitly.
+  multiplex_profiles: false
+  api_server:
+    enabled: true
+    host: 0.0.0.0
+    port: 8642
+    max_concurrent_runs: 2
+  platforms:
+    a2a:
+      enabled: true
+      extra:
+        port: 9900
+
+# No Telegram/Discord/Slack/etc. and no paid auxiliary tool backends.
+# Add MCP servers, providers, tools, and peer agents here as needed.
+platform_toolsets:
+  cli: [terminal, file, skills, todo, a2a]
+  api_server: [terminal, file, skills, todo, a2a]
+  a2a: [terminal, file, skills, todo, a2a]
+
+mcp_servers: {}
+a2a_agents: {}

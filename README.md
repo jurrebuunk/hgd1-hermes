@@ -1,0 +1,234 @@
+# Hermes on hgd1
+
+Plain Kustomize: **one shared component, one small folder per agent**.
+No scripts, operator, Makefile, generators beyond Kustomize, or custom runtime.
+
+```text
+flux.yaml                       # copy to hgd1-k8s/apps/hermes.yaml
+.sops.yaml                      # cluster + personal encryption recipients
+deploy/
+  kustomization.yaml            # list of deployed agents
+  bifrost-access.yaml           # agents may call Bifrost's inference proxy
+  shared/                       # reusable Kustomize component
+    kustomization.yaml
+    deployment.yaml
+    service.yaml
+    ingress-policy.yaml         # who may call the agent APIs
+    egress-policy.yaml          # agent may call DNS + Bifrost
+  bitch/                        # only this agent's settings
+    kustomization.yaml
+    namespace.yaml
+    config.yaml
+    SOUL.md
+    # credentials.sops.yaml     # add when credentials exist
+```
+
+## Change an agent
+
+Edit its `config.yaml` (model, tools, MCP, settings) and `SOUL.md` (personality).
+They become a ConfigMap; content changes automatically roll that agent's pod.
+Hermes reads config through its read-only managed scope and SOUL from its home.
+For a per-agent resource/image/env override, add a normal Kustomize `patches`
+entry in that agent's `kustomization.yaml`; don't copy the Deployment.
+
+## Add another agent
+
+Copy **only** `deploy/bitch/` to, for example, `deploy/researcher/`.
+Change the namespace in its `namespace.yaml` and `kustomization.yaml` to
+`hermes-researcher`, edit its config/personality, and add `researcher` to
+`deploy/kustomization.yaml`. Create fresh credentials; never copy another
+agent's encrypted Secret. That's it: all workload/network YAML stays shared.
+
+Each agent has its own namespace, pod, runtime state, ConfigMap and Secret.
+The Service/Deployment are named `hermes` inside each namespace. Agent names
+and A2A URLs derive from the namespace, not hardcoded agent settings.
+
+## How other systems use Bitch
+
+**No public route, ingress controller or end-user UI.** These are private
+cluster addresses; they do not resolve from an ordinary laptop or the internet.
+
+| Interface | Bitch agent address | Intended caller |
+|---|---|---|
+| OpenAI-compatible agent API | `http://hermes.hermes-bitch.svc.cluster.local:8642/v1` | services, applications, OpenAI SDKs |
+| A2A | `http://hermes.hermes-bitch.svc.cluster.local:9900` | other agents and task orchestrators |
+| Native management | port 9119, through port-forward | Jurre's Hermes Desktop client |
+
+These interfaces run **the full agent**, including its server-side tools, not
+just a raw model. Tools execute in Bitch's pod, not on the caller's machine.
+Only trusted systems should have these credentials.
+
+### 1. Authorize a calling app
+
+In the calling app's own manifests, add the label to its existing **Namespace**:
+
+```yaml
+metadata:
+  labels:
+    hermes.buunk.org/client: "true"
+```
+
+Also add it to the **Deployment's pod template**, not just Deployment metadata:
+
+```yaml
+spec:
+  template:
+    metadata:
+      labels:
+        hermes.buunk.org/client: "true"
+```
+
+Both labels are required. Commit those changes through that app's normal
+GitOps workflow. Its own egress policy must permit DNS and connections to
+`hermes-bitch` pods on TCP 8642 and/or 9900. Labels grant network access to the
+agent APIs, **not** management port 9119, and do not replace token authentication.
+The current label rule admits callers to all similarly configured Hermes agents;
+credentials remain separate for each agent. Narrow the policy if a caller should
+have network access to just one agent.
+
+Put the required client token in a SOPS-encrypted Secret **in the calling app's
+namespace**. Kubernetes Secret references cannot cross namespaces. Give the app
+only its agent-API or A2A token, never Bitch's Bifrost key or native management token.
+
+### 2. OpenAI-compatible apps and SDKs
+
+Configure the calling app with:
+
+```text
+OPENAI_BASE_URL=http://hermes.hermes-bitch.svc.cluster.local:8642/v1
+OPENAI_API_KEY=<Bitch's API_SERVER_KEY, injected from the calling app's Secret>
+model=hermes-bitch
+```
+
+`OPENAI_API_KEY` on the **caller** is the agent API token. Despite the environment
+variable's name, this is not an OpenAI provider key and not Bitch's Bifrost key.
+
+For example, inside an authorized application pod:
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://hermes.hermes-bitch.svc.cluster.local:8642/v1",
+    api_key=os.environ["BITCH_API_TOKEN"],  # injected from this app's Secret
+)
+answer = client.chat.completions.create(
+    model="hermes-bitch",
+    messages=[{"role": "user", "content": "Describe what you can help with."}],
+)
+print(answer.choices[0].message.content)
+```
+
+Supported entry points include:
+
+- `GET /v1/models`: authenticated connectivity/model-name check; no inference.
+- `POST /v1/chat/completions`: familiar OpenAI messages, with optional SSE streaming.
+- `POST /v1/responses`: Responses format; `previous_response_id` supports
+  server-side conversation continuation.
+
+Chat Completions callers send their conversation history on each turn. Allow
+long request timeouts for tool work. All current OpenAI callers share this
+agent's API token; it is not per-application authorization or untrusted-user isolation.
+
+### 3. Other agents through A2A
+
+Discovery card:
+`GET http://hermes.hermes-bitch.svc.cluster.local:9900/.well-known/agent-card.json`.
+It advertises the cluster-reachable RPC URL and auth requirements.
+
+Send JSON-RPC to `POST http://hermes.hermes-bitch.svc.cluster.local:9900/`, with
+`Content-Type: application/json` and `Authorization: Bearer <peer-token>`:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "example-request",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "replace-with-a-fresh-uuid",
+      "role": "ROLE_USER",
+      "parts": [{"text": "Describe what you can help with."}]
+    }
+  }
+}
+```
+
+This is A2A v1, not the old `tasks/send` API. Check for a JSON-RPC `error` even
+when HTTP is 200. A completed task has
+`result.task.status.state == "TASK_STATE_COMPLETED"`; its answer is in the task
+artifacts. Reuse the returned `contextId` inside a later message to continue the
+conversation; use a fresh `messageId` for each new message. For task progress,
+use `SendStreamingMessage` or the task methods advertised by the agent card.
+
+Initially only peer `jurre` is trusted. The Secret stores
+`A2A_PEER_TOKENS=jurre:<token>`; the caller sends **only `<token>`**, without
+`jurre:`. For separate app identities, extend that value with comma-separated
+`name:token` entries and extend `A2A_TRUSTED_PEERS` through an agent-specific
+workload patch. Do not share the management or OpenAI API token as an A2A token.
+
+Inbound A2A works independently of outbound delegation. Bitch currently has no
+configured peers and may only initiate connections to DNS/Bifrost. To let it
+call another agent, configure that peer in `config.yaml` and add the necessary
+outbound NetworkPolicy grant (and the destination's inbound grant). Webhook
+callbacks also need an explicit outbound grant. Replies on existing inbound
+connections do not need an extra egress rule.
+
+### 4. Native client and local development
+
+```sh
+kubectl --kubeconfig ~/.kube/hgd1.yaml -n hermes-bitch \
+  port-forward svc/hermes 9119:9119
+```
+
+In Hermes Desktop, add a **Remote gateway** at `http://127.0.0.1:9119`, using
+`HERMES_DASHBOARD_SESSION_TOKEN` as the Session token. Do not append `/v1`.
+The token's historical name does not mean a browser dashboard is enabled.
+No Telegram/Discord/etc. is needed. The image's own s6 supervises the gateway;
+`hermes serve` provides the headless native backend. Browser UIs stay off.
+
+For OpenAI/A2A testing from your laptop, forward their ports as well:
+
+```sh
+kubectl --kubeconfig ~/.kube/hgd1.yaml -n hermes-bitch \
+  port-forward svc/hermes 8642:8642 9900:9900
+```
+
+Use `http://127.0.0.1:8642/v1` or `http://127.0.0.1:9900` and the respective
+client credential. The A2A card still advertises the canonical cluster URL;
+for this local test, POST directly to the forwarded RPC endpoint rather than
+following that cluster-only URL. Port-forwarding is an administrator's access
+path, not a public endpoint or a way to grant other applications access.
+
+## Credentials and deployment
+
+Pending your Bifrost key: create a SOPS-encrypted `credentials.sops.yaml` in the
+agent folder and uncomment its resource entry. Secret name: `hermes-credentials`,
+namespace: that agent's namespace. Its `stringData` keys are:
+
+- `OPENAI_API_KEY`: that agent's Bifrost virtual key (`sk-bf-...`).
+- `API_SERVER_KEY`: a separate OpenAI agent-API token.
+- `HERMES_DASHBOARD_SESSION_TOKEN`: a separate native management token.
+- `A2A_PEER_TOKENS`: `jurre:<separate-random-token>`.
+
+Select an enabled Bifrost model in `config.yaml`; the current value is a
+placeholder. There are no dummy credentials. Missing Secret = pod cannot start.
+
+Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/how-to/build-an-app/):
+
+1. Publish this repo; copy `flux.yaml` to `hgd1-k8s/apps/hermes.yaml` and register
+   that file in `apps/kustomization.yaml`. Flux includes the platform's existing
+   `components/`; the shared Hermes component uses its egress default, narrowed
+   to DNS/Bifrost rather than retaining broad cluster/internet access.
+2. Add the encrypted credentials and select the model.
+3. Remove `suspend: true` from the Flux pointer when ready. Commit/push; Flux
+   applies `./deploy`. No manual `kubectl apply` or additional deployment layer.
+
+To render locally, follow the cluster docs: copy `../hgd1-k8s/components` to
+`./components` (gitignored), then `kustomize build deploy`.
+
+**Not deployed. Test state only:** the home uses `emptyDir`, so pod replacement
+loses sessions, learned memory and workspace. hgd1 forbids single-node app PVCs
+and Hermes has no PostgreSQL backend. Durable storage remains unresolved; this
+must not be presented as the permanent personal-agent setup.

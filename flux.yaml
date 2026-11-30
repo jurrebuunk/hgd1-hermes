@@ -1,0 +1,34 @@
+# Copy to hgd1-k8s/apps/hermes.yaml once this repository has been published.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: hgd1-hermes
+  namespace: flux-system
+spec:
+  url: https://github.com/jurrebuunk/hgd1-hermes
+  ref: { branch: main }
+  interval: 1m
+  include:
+    - repository: { name: flux-system }
+      fromPath: components
+      toPath: components
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: hermes
+  namespace: flux-system
+spec:
+  # Explicit staging gate: publish repo + add encrypted credentials + choose model,
+  # then remove this flag. No live deployment is attempted by merely integrating.
+  suspend: true
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  sourceRef: { kind: GitRepository, name: hgd1-hermes }
+  path: ./deploy
+  prune: true
+  wait: true
+  decryption:
+    provider: sops
+    secretRef: { name: sops-age }

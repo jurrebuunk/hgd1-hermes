@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: hermes }
+  template:
+    metadata:
+      labels: { app: hermes }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: hermes
+          image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+          # Keep the image's /init. Its own s6 supervises the gateway;
+          # the foreground serve process is the headless native-client backend.
+          args:
+            - sh
+            - -ec
+            - hermes gateway start; exec hermes serve --host 0.0.0.0 --port 9119
+          envFrom:
+            - secretRef: { name: hermes-credentials }
+          env:
+            - { name: HERMES_MANAGED_DIR, value: /etc/hermes }
+            - { name: HERMES_DASHBOARD, value: "0" }
+            - { name: HERMES_UID, value: "10000" }
+            - { name: HERMES_GID, value: "10000" }
+            - name: API_SERVER_MODEL_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: A2A_AGENT_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - { name: A2A_HOST, value: "0.0.0.0" }
+            - { name: A2A_PUBLIC_URL, value: "http://hermes.$(POD_NAMESPACE).svc.cluster.local:9900" }
+            - { name: A2A_TRUSTED_PEERS, value: jurre }
+          ports:
+            - { name: native, containerPort: 9119 }
+            - { name: openai, containerPort: 8642 }
+            - { name: a2a, containerPort: 9900 }
+          startupProbe:
+            httpGet: { path: /health, port: openai }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: native }
+          livenessProbe:
+            httpGet: { path: /health, port: openai }
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            # Root is needed only for the official bootstrap; services/tools
+            # drop to the hermes user. No privileged container or host mounts.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+          volumeMounts:
+            - { name: home, mountPath: /opt/data }
+            - { name: config, mountPath: /etc/hermes, readOnly: true }
+            - { name: config, mountPath: /opt/data/SOUL.md, subPath: SOUL.md, readOnly: true }
+      volumes:
+        # Test-only: state is lost on pod replacement. No unsafe local-path PVC.
+        - name: home
+          emptyDir: { sizeLimit: 5Gi }
+        - name: config
+          configMap: { name: hermes-config }

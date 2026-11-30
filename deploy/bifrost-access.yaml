@@ -1,0 +1,15 @@
+# Permit these agent namespaces to use Bifrost's private inference proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hermes-inference-ingress
+  namespace: bifrost
+spec:
+  podSelector: { matchLabels: { app: bifrost } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { app.kubernetes.io/part-of: hermes }
+          podSelector: { matchLabels: { app: hermes } }
+      ports: [{ protocol: TCP, port: 8081 }]
