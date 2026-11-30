@@ -1,10 +1,10 @@
 # Administrator-managed scope: mounted read-only at /etc/hermes/config.yaml.
 # These leaves take precedence over mutable home config and client-side changes.
-# Bifrost's configured provider is 'subscriptions'; select a real model ID before testing.
+# Bifrost provider 'subscriptions' (CLIProxyAPI); Haiku: the cheapest Claude model.
 model:
   provider: custom
   base_url: http://api.bifrost.svc.cluster.local/v1
-  default: subscriptions/REPLACE_WITH_ENABLED_MODEL
+  default: subscriptions/claude-haiku-5-5
   api_mode: chat_completions
 
 terminal:

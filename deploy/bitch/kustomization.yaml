@@ -3,7 +3,7 @@ kind: Kustomization
 namespace: hermes-bitch
 resources:
   - namespace.yaml
-  # - credentials.sops.yaml  # add when the credentials exist
+  - credentials.sops.yaml
 components:
   - ../shared
 configMapGenerator:

@@ -203,7 +203,7 @@ path, not a public endpoint or a way to grant other applications access.
 
 ## Credentials and deployment
 
-Pending your Bifrost key: create a SOPS-encrypted `credentials.sops.yaml` in the
+Bitch has its credentials. For a new agent, create a SOPS-encrypted `credentials.sops.yaml` in the
 agent folder and uncomment its resource entry. Secret name: `hermes-credentials`,
 namespace: that agent's namespace. Its `stringData` keys are:
 
@@ -212,8 +212,8 @@ namespace: that agent's namespace. Its `stringData` keys are:
 - `HERMES_DASHBOARD_SESSION_TOKEN`: a separate native management token.
 - `A2A_PEER_TOKENS`: `jurre:<separate-random-token>`.
 
-Select an enabled Bifrost model in `config.yaml`; the current value is a
-placeholder. There are no dummy credentials. Missing Secret = pod cannot start.
+Select an enabled Bifrost model in `config.yaml` (Bitch: `subscriptions/claude-haiku-5-5`).
+There are no dummy credentials. Missing Secret = pod cannot start.
 
 Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/how-to/build-an-app/):
 
@@ -228,7 +228,7 @@ Deployment follows hgd1's [app procedure](https://jurrebuunk.github.io/hgd1-k8s/
 To render locally, follow the cluster docs: copy `../hgd1-k8s/components` to
 `./components` (gitignored), then `kustomize build deploy`.
 
-**Not deployed. Test state only:** the home uses `emptyDir`, so pod replacement
+**Deployed (Bitch, `subscriptions/claude-haiku-5-5`). Test state only:** the home uses `emptyDir`, so pod replacement
 loses sessions, learned memory and workspace. hgd1 forbids single-node app PVCs
 and Hermes has no PostgreSQL backend. Durable storage remains unresolved; this
 must not be presented as the permanent personal-agent setup.
