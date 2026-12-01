@@ -56,5 +56,11 @@ platform_toolsets:
   api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
   a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
 
-mcp_servers: {}
+mcp_servers:
+  # All GitHub tools, through Bifrost's Virtual MCP for this agent's key. The
+  # GitHub token stays in Bifrost; this pod only has its Bifrost key.
+  github:
+    url: http://api.bifrost.svc.cluster.local/mcp/bitch-github
+    headers:
+      x-bf-vk: ${OPENAI_API_KEY}
 a2a_agents: {}
