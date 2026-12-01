@@ -14,8 +14,10 @@ spec:
           env:
             - { name: UPSTREAM, value: http://api.bifrost.svc.cluster.local }
             - { name: LISTEN_PORT, value: "8090" }
+          # Exec, not tcpSocket: the proxy listens on loopback only, which kubelet can't reach.
           startupProbe:
-            tcpSocket: { port: 8090 }
+            exec:
+              command: [/opt/hermes/.venv/bin/python3, -c, "import socket; socket.create_connection(('127.0.0.1', 8090), 2)"]
             periodSeconds: 2
             failureThreshold: 30
           securityContext:
