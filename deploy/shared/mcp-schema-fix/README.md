@@ -3,8 +3,16 @@
 **What:** a tiny proxy sidecar (`proxy.py`, standard-library Python) between Hermes
 and Bifrost's MCP gateway. Agents point their MCP servers at
 `http://127.0.0.1:8090/mcp/<slug>` instead of Bifrost directly. It forwards every
-request unchanged, except that in `tools/list` results it removes any tool
-`outputSchema` whose root is not `type: "object"`. Tool calls are untouched.
+request unchanged, except for two things Hermes's MCP SDK doesn't do yet:
+
+1. In `tools/list` results it removes any tool `outputSchema` whose root is not
+   `type: "object"`.
+2. On `tools/call` it adds the `Mcp-Param-<name>` headers that tools ask for with
+   `"x-mcp-header": "<name>"` on a parameter (learned from `tools/list`). GitHub
+   requires them (`owner`, `repo` on 40 of its tools) and otherwise answers
+   `header mismatch: missing Mcp-Param-owner header`. Bifrost forwards them
+   because the `GitHub_Remote` MCP client allows them in `allowed_extra_headers`
+   (set in the Bifrost dashboard).
 
 **Why:** Hermes uses the Python MCP SDK 2.3.0, whose strict spec 2025-11-25
 models (`mcp_types/_v2025_11_25`) require an `outputSchema` root of
@@ -20,9 +28,10 @@ Upstream, still open on 2026-12-01 (neither covers `["object", "null"]` fully):
 - https://github.com/NousResearch/hermes-agent/pull/142842 (repair schemas with a
   missing `type`)
 
-**Remove it** once a Hermes release loads GitHub's tool list on its own (check:
-point an agent at Bifrost directly and look for "failed initial connection" /
-"validation errors for ListToolsResult" in `/opt/data/logs/gateway.log`):
+**Remove it** once a Hermes release both loads GitHub's tool list and sends
+`Mcp-Param-*` headers itself (check: point an agent at Bifrost directly, look for
+"validation errors for ListToolsResult" in `/opt/data/logs/gateway.log`, and try
+a call with `owner`/`repo`, e.g. reading an issue):
 1. Delete this folder.
 2. Delete `- mcp-schema-fix` from `../kustomization.yaml`.
 3. In each agent's `config.yaml`, change MCP URLs from

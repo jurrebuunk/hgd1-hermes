@@ -1,9 +1,12 @@
-"""Temporary MCP proxy: drops invalid outputSchemas from tools/list. See README.md.
+"""Temporary MCP proxy between Hermes and Bifrost. See README.md.
 
-Hermes's MCP SDK (mcp-types 2.3.0, spec 2025-11-25 models) rejects a whole
-tools/list when one tool's outputSchema root is not type "object", e.g. GitHub's
-nullable ["object", "null"]. This forwards everything to Bifrost unchanged,
-except that it removes such outputSchemas from tools/list results.
+Hermes's MCP SDK (mcp-types 2.3.0, spec 2025-11-25) falls short of GitHub's MCP
+server in two ways; everything else is forwarded unchanged:
+1. It rejects a whole tools/list when one tool's outputSchema root is not
+   type "object" (GitHub's nullable ["object", "null"]): those are dropped.
+2. It doesn't send the Mcp-Param-<name> headers GitHub requires for parameters
+   annotated "x-mcp-header": "<name>": they're added to tools/call requests,
+   from the annotations seen in tools/list.
 """
 import http.client
 import json
@@ -14,11 +17,16 @@ from urllib.parse import urlsplit
 UPSTREAM = urlsplit(os.environ.get("UPSTREAM", "http://api.bifrost.svc.cluster.local"))
 LISTEN = int(os.environ.get("LISTEN_PORT", "8090"))
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
+PARAM_HEADERS = {}  # tool name -> {argument: Mcp-Param-* header suffix}
 
 
 def fix_message(msg):
     tools = msg.get("result", {}).get("tools") if isinstance(msg, dict) else None
     for tool in tools or []:
+        props = (tool.get("inputSchema") or {}).get("properties") or {}
+        PARAM_HEADERS[tool.get("name")] = {
+            arg: spec["x-mcp-header"] for arg, spec in props.items()
+            if isinstance(spec, dict) and isinstance(spec.get("x-mcp-header"), str)}
         schema = tool.get("outputSchema")
         if schema is not None and (not isinstance(schema, dict) or schema.get("type") != "object"):
             del tool["outputSchema"]
@@ -42,12 +50,19 @@ class Proxy(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         try:
             req = json.loads(body) if body else {}
-            reqs = req if isinstance(req, list) else [req]
-            lists_tools = any(isinstance(r, dict) and r.get("method") == "tools/list" for r in reqs)
+            reqs = [r for r in (req if isinstance(req, list) else [req]) if isinstance(r, dict)]
         except ValueError:
-            lists_tools = False
-        conn = http.client.HTTPConnection(UPSTREAM.hostname, UPSTREAM.port or 80, timeout=600)
+            reqs = []
+        lists_tools = any(r.get("method") == "tools/list" for r in reqs)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        for r in reqs:
+            if r.get("method") == "tools/call":
+                params = r.get("params") or {}
+                args = params.get("arguments") or {}
+                for arg, name in PARAM_HEADERS.get(params.get("name"), {}).items():
+                    if isinstance(args.get(arg), (str, int, float, bool)):
+                        headers["Mcp-Param-" + name] = str(args[arg])
+        conn = http.client.HTTPConnection(UPSTREAM.hostname, UPSTREAM.port or 80, timeout=600)
         conn.request(self.command, self.path, body=body or None, headers=headers)
         resp = conn.getresponse()
         out = {k: v for k, v in resp.getheaders() if k.lower() not in HOP}
