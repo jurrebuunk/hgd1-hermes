@@ -16,3 +16,8 @@ configMapGenerator:
     files: [nix/wrapper]
   - name: hermes-environment
     files: [HERMES.md]
+  # Shared skills, one folder each (skills/<name>/SKILL.md). Add a skill: one
+  # line here and one item under the hermes-skills volume in deployment.yaml.
+  - name: hermes-skills
+    files:
+      - issue-management=skills/issue-management/SKILL.md

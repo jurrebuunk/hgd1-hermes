@@ -56,6 +56,10 @@ platform_toolsets:
   api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
   a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
 
+# Shared skills from deploy/shared/skills (read-only); its own skills stay in its home.
+skills:
+  external_dirs: [/opt/hermes-skills]
+
 mcp_servers:
   # All GitHub tools, through Bifrost's Virtual MCP for this agent's key. The
   # GitHub token stays in Bifrost; this pod only has its Bifrost key.

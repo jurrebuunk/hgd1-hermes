@@ -222,6 +222,8 @@ spec:
             - { name: nix, mountPath: /nix }
             # Shared environment notes; Hermes loads HERMES.md from its working dir.
             - { name: environment, mountPath: /opt/data/HERMES.md, subPath: HERMES.md, readOnly: true }
+            # Shared skills; agents load them via skills.external_dirs in config.yaml.
+            - { name: skills, mountPath: /opt/hermes-skills, readOnly: true }
             - { name: nix-wrappers, mountPath: /opt/nix-wrappers, readOnly: true }
       volumes:
         # A cache of S3 (restore + backup above), per the platform's state rules:
@@ -237,6 +239,11 @@ spec:
           emptyDir: { sizeLimit: 10Gi }
         - name: environment
           configMap: { name: hermes-environment }
+        - name: skills
+          configMap:
+            name: hermes-skills
+            items:
+              - { key: issue-management, path: issue-management/SKILL.md }
         - name: nix-wrappers
           configMap:
             name: nix-wrappers
