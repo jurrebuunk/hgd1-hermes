@@ -14,6 +14,7 @@ deploy/
     deployment.yaml             # Hermes + S3 restore/backup of its home + Nix
     nix/wrapper                 # nix* wrappers that garbage-collect over budget
     HERMES.md                   # environment notes every agent loads (Nix, home)
+    mcp-schema-fix/             # TEMPORARY MCP proxy sidecar; see its README.md
     s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
     ingress-policy.yaml         # who may call the agent APIs

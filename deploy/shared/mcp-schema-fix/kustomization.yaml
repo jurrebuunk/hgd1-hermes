@@ -1,0 +1,9 @@
+# TEMPORARY workaround, see README.md. Remove this folder and its line in
+# ../kustomization.yaml once Hermes accepts GitHub's MCP tool list.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: mcp-schema-fix
+    files: [proxy.py]
+patches:
+  - path: sidecar.yaml

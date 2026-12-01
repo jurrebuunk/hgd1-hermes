@@ -1,0 +1,34 @@
+# Native sidecar: starts (and is ready) before Hermes, so its MCP connect succeeds.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: mcp-schema-fix
+          image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+          restartPolicy: Always
+          command: [/opt/hermes/.venv/bin/python3, /opt/mcp-schema-fix/proxy.py]
+          env:
+            - { name: UPSTREAM, value: http://api.bifrost.svc.cluster.local }
+            - { name: LISTEN_PORT, value: "8090" }
+          startupProbe:
+            tcpSocket: { port: 8090 }
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            runAsUser: 10000
+            runAsGroup: 10000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: mcp-schema-fix, mountPath: /opt/mcp-schema-fix, readOnly: true }
+      volumes:
+        - name: mcp-schema-fix
+          configMap: { name: mcp-schema-fix }

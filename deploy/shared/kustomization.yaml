@@ -8,6 +8,7 @@ resources:
 components:
   - ../../components/egress/default
   - ../../components/egress/s3   # state backups to s3.lan.buunk.org
+  - mcp-schema-fix                # TEMPORARY, see mcp-schema-fix/README.md
 patches:
   - path: egress-policy.yaml
 configMapGenerator:
