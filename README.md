@@ -15,7 +15,7 @@ deploy/
     nix/wrapper                 # nix* wrappers that garbage-collect over budget
     HERMES.md                   # environment notes every agent loads (Nix, home)
     mcp-schema-fix/             # TEMPORARY MCP proxy sidecar; see its README.md
-    skills/<name>/SKILL.md      # shared skills for every agent (skills.external_dirs)
+    skills/<name>/SKILL.md      # shared skills, read-only in every agent as category hgd1
     s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
     ingress-policy.yaml         # who may call the agent APIs

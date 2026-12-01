@@ -114,6 +114,7 @@ spec:
               - /cron/*.db-*
               - /SOUL.md
               - /HERMES.md
+              - /skills/hgd1/**
               - /logs/**
               - /image_cache/**
               - /audio_cache/**
@@ -222,8 +223,9 @@ spec:
             - { name: nix, mountPath: /nix }
             # Shared environment notes; Hermes loads HERMES.md from its working dir.
             - { name: environment, mountPath: /opt/data/HERMES.md, subPath: HERMES.md, readOnly: true }
-            # Shared skills; agents load them via skills.external_dirs in config.yaml.
-            - { name: skills, mountPath: /opt/hermes-skills, readOnly: true }
+            # Shared skills, read-only as skill category "hgd1" in the agent's own skills
+            # dir (Hermes reads skills.external_dirs only from its mutable home config).
+            - { name: skills, mountPath: /opt/data/skills/hgd1, readOnly: true }
             - { name: nix-wrappers, mountPath: /opt/nix-wrappers, readOnly: true }
       volumes:
         # A cache of S3 (restore + backup above), per the platform's state rules:
