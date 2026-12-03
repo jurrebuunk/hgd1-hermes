@@ -14,6 +14,9 @@ spec:
           env:
             - { name: UPSTREAM, value: http://api.bifrost.svc.cluster.local }
             - { name: LISTEN_PORT, value: "8090" }
+            # Global routes for every agent (proxy.py): /mcp/github -> Bifrost's
+            # Virtual MCP bitch-github, which every agent key is granted.
+            - { name: MCP_ALIASES, value: "github=bitch-github" }
           # Exec, not tcpSocket: the proxy listens on loopback only, which kubelet can't reach.
           startupProbe:
             exec:

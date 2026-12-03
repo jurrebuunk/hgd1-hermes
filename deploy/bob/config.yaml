@@ -57,12 +57,12 @@ platform_toolsets:
   a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
 
 mcp_servers:
-  # All GitHub tools, through Bifrost's Virtual MCP for this agent's key. The
-  # GitHub token stays in Bifrost; this pod only has its Bifrost key.
-  # Via the temporary mcp-schema-fix sidecar (shared/mcp-schema-fix/README.md);
-  # without it: http://api.bifrost.svc.cluster.local/mcp/bob-github
+  # All GitHub tools, through the global route /mcp/github of the shared MCP
+  # proxy (shared/mcp-schema-fix: MCP_ALIASES picks the Bifrost Virtual MCP,
+  # now bitch-github). The GitHub token stays in Bifrost; this pod only has its
+  # Bifrost key, which must be granted that Virtual MCP.
   github:
-    url: http://127.0.0.1:8090/mcp/bob-github
+    url: http://127.0.0.1:8090/mcp/github
     headers:
       x-bf-vk: ${OPENAI_API_KEY}
 a2a_agents: {}

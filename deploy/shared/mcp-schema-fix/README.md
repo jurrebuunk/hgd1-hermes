@@ -14,6 +14,12 @@ request unchanged, except for two things Hermes's MCP SDK doesn't do yet:
    because the `GitHub_Remote` MCP client allows them in `allowed_extra_headers`
    (set in the Bifrost dashboard).
 
+**Global routes:** `MCP_ALIASES` (in `sidecar.yaml`) maps a route to a Bifrost
+Virtual MCP for every agent: `github=bitch-github` sends `/mcp/github` to
+`/mcp/bitch-github`. Agents use `http://127.0.0.1:8090/mcp/github`, so which
+Virtual MCP they share is set in one place. Every agent's virtual key must be
+granted that Virtual MCP in Bifrost (`Hermes-bitch` and `Hermes-bob` are).
+
 **Why:** Hermes uses the Python MCP SDK 2.3.0, whose strict spec 2025-11-25
 models (`mcp_types/_v2025_11_25`) require an `outputSchema` root of
 `type: "object"`. GitHub's official MCP server declares nullable outputs
@@ -35,5 +41,7 @@ a call with `owner`/`repo`, e.g. reading an issue):
 1. Delete this folder.
 2. Delete `- mcp-schema-fix` from `../kustomization.yaml`.
 3. In each agent's `config.yaml`, change MCP URLs from
-   `http://127.0.0.1:8090/mcp/<slug>` back to
-   `http://api.bifrost.svc.cluster.local/mcp/<slug>`.
+   `http://127.0.0.1:8090/mcp/<route>` to
+   `http://api.bifrost.svc.cluster.local/mcp/<slug>`, with the Virtual MCP slug
+   from `MCP_ALIASES` (`/mcp/github` -> `/mcp/bitch-github`), or move the global
+   route to its replacement.
