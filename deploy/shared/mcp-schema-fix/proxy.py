@@ -18,6 +18,19 @@ UPSTREAM = urlsplit(os.environ.get("UPSTREAM", "http://api.bifrost.svc.cluster.l
 LISTEN = int(os.environ.get("LISTEN_PORT", "8090"))
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 PARAM_HEADERS = {}  # tool name -> {argument: Mcp-Param-* header suffix}
+# Global MCP routes: MCP_ALIASES="github=bitch-github,..." sends /mcp/github to
+# Bifrost's Virtual MCP /mcp/bitch-github for every agent, so agents name the
+# route and the shared component picks the Virtual MCP.
+ALIASES = dict(
+    pair.split("=", 1) for pair in os.environ.get("MCP_ALIASES", "").replace(" ", "").split(",") if "=" in pair)
+
+
+def upstream_path(path):
+    parts = path.split("/", 3)  # "", "mcp", "<slug>", rest
+    if len(parts) >= 3 and parts[1] == "mcp" and parts[2].split("?")[0] in ALIASES:
+        slug, _, query = parts[2].partition("?")
+        parts[2] = ALIASES[slug] + (f"?{query}" if query else "")
+    return "/".join(parts)
 
 
 def fix_message(msg):
@@ -63,7 +76,7 @@ class Proxy(BaseHTTPRequestHandler):
                     if isinstance(args.get(arg), (str, int, float, bool)):
                         headers["Mcp-Param-" + name] = str(args[arg])
         conn = http.client.HTTPConnection(UPSTREAM.hostname, UPSTREAM.port or 80, timeout=600)
-        conn.request(self.command, self.path, body=body or None, headers=headers)
+        conn.request(self.command, upstream_path(self.path), body=body or None, headers=headers)
         resp = conn.getresponse()
         out = {k: v for k, v in resp.getheaders() if k.lower() not in HOP}
         self.send_response(resp.status)
