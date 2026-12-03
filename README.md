@@ -31,6 +31,7 @@ deploy/
   bob/                          # coding agent, same layout as bitch/, plus:
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
   board/                        # read-only kanban board of all agents (kanban.buunk.org)
+board/                          # the board's image: board.py + web/ (React, @flatwork-ui/react)
 ```
 
 ## Change an agent
@@ -58,8 +59,11 @@ and A2A URLs derive from the namespace, not hardcoded agent settings.
 
 <https://kanban.buunk.org> over WARP, Keycloak `/admins` only: one read-only
 board with every agent's tasks, each card showing which agent it belongs to.
-`deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of
-`board.py` + `index.html` on loopback. Every 15 seconds the page asks the board,
+`deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of the
+board on loopback: image `ghcr.io/jurrebuunk/hgd1-hermes-board`, built from
+`board/` (`board.py` and a React page with `@flatwork-ui/react` in `board/web`)
+by `.github/workflows/board-image.yml`. Bump `board/VERSION` with every change
+there, then point `deploy/board/deployment.yaml` at the new tag and digest. Every 15 seconds the page asks the board,
 which reads `GET /board` from each agent in `AGENTS` through its kanban intake
 sidecar (port 8650) with the shared read-only token `KANBAN_READ_TOKEN`. The
 management token never leaves the agents. The Keycloak client `hermes-board`,
