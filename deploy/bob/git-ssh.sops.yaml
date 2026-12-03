@@ -1,0 +1,34 @@
+# Bob's SSH key, on Jurre's GitHub account (push/pull his repos). Mounted
+# read-only at /etc/git-ssh; git uses it through GIT_SSH_COMMAND (kustomization.yaml).
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-git-ssh
+type: Opaque
+stringData:
+    id_ed25519: ENC[AES256_GCM,data:/idGQ4fCpQpBr7/QN8jZ+vjIy2YMBWU7Hpp4rMB0QWN87XdC/DQp6kwXfqLw+G0SGsabMtt3vEOA7QVTWamWQo/QLdKmNp6caTbtnALvzc6pReUrSbCeLF+h6w1p5SdRE1Vf0p8pQr66vZwxnTv6idHWv+Tihj6C/jFQqoHfSnr7ZivZfYpxU0S3CfWVo3Uj86ZgqKhygU9tWio/U61YddKUn0cxMKydOqKb5DSvMwvnl9OiROvzHVrAiy4sqUblEUNIYbq2j958vMchtpIxj7RE6P3al6Dqe2t15+GV9cIYtHJr+H5HiF38bXr7vmcHu8ccMPbFyJs3cytk7FvtxEk5C8+mn6eg1DtU/osiVCSUTq7OQ4lHDao1utEsx4UgkNYrjWeZvLjSO1h6wFydsJBQ8FgxpzSEreUsuGUQPj5IlUXBZT/maqF0v/jqXNLBUi/vwZRKZ81sIy3L81Q6UV4CX7DRkY2JaXdzOUBOhMzh6mCQ80oJX4NHaiMANug9eMVoIy7KyJMHhd9HtQ1n,iv:dduT177JS3RSJz0N/ltgvGR7Zm7VCQgDHMmTwOiOL8I=,tag:x4XU+T6gPCy6+R3Q3if5SA==,type:str]
+    known_hosts: ENC[AES256_GCM,data:KhM0cq06XNnWsBMd/D2X0h47DRRh0ZFU4rAYN5XRRC3P+YE+pvcGny6iKDXgtbRQhKbupAVlRKV+6GekqVXYk4y17xlMQubrHnZLvRjnziyOQyJYlb1ug/SEoOo3SEiYI8LTin11kL4L9xBDCHa28xaZa4MTf3A78O3uczc7OLgNNl1tm10IkPGNDmbZWYvWc1C1hXBPuaLuyBh0X6wxeDrjl3CT8p17dQRnfz5cdMdUv88LtagTHhkKt7zyNhAogXWGqQh28U0bUOxTYTyyWi2RnLjO/f9UEPqc+StTpu8ThcrIN/hQN6w+90eMRQwzh3+Rw/KRqEml+925K4nJNks6NKmeuc9zZq5u0BO+5gGmZM2DYEGW7gDVZjkKp3g0GnFtooeCbJLReyhtPkgGJfc1FIZPkR4yuyCbNT7HSW1PDROInnWp1UZiUx+3/c7/11mUs/NgQU9hFyUBP9NJyQmP72MVD6YCL66k47ddp2cIwVjG1qzhnN6AfW3Aq+0aCg6wZR8vlC9FQlEgDn88mxDfIAq4Ok3VU7zHDrs+teJDjQU7MGxvouSuBrGUOHF4rrKUja4TTsBuvRFzEf6G1y1tg5vbNpJcJcLHa/tx/qr0+Zldxo27sJJvvTxZlsNLZnJbcMHj3qka5OJuo7FByt7B05LZ/bGFmN41jwvOG2hpUFhYVrAX/4HhjqQtZiHZ09SeG/0VPYFEZxRLAyogNmTzF/4eny8KplNorIwMkX2uwKQnrXHrgCpbMwpFHMW1BihS0+2IobkGblAIlS/7/P+2WXQFjp7itPQy1xqqg3JErBXFMklst+fHtpC1abHGzGRjwBNcpPXiQcNNnL4QeGG+iynX7NldM9r+7jtYiF/GTf1IXUE+if9IVx1C0PoR0Z5P9XBSfj+AyXzvrvGnvb+4AYadxNh7WRMqCRYNLJAOXtq4HZ+QfAM6sL37uaSSzVfVaFTKf4uFjUUhXPIok5P9zdgp0UnfeacxU8Lld6LfJZ4eO3hxOU+hi9+FnTZXLrHZdFgEAbBADpRKkp1srZqs4UjoAhdUrwLiwB1ACloIIsErE6xvWIVwwPBqJIncEmw9S38srDjSp15G,iv:8j2yOQxY9jV44SOifSEh4t+pHBrbJGp5520ZCU7j9EY=,tag:OK04cpjPjwsDmPQRGW+6Ww==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBXY3ptSWw1TkxUcksvUGpX
+            ZGxpRjAyTTZBUDkvZ3JHYXI2N3JKS0Q0T1cwCmFFdkg3TlJTcFdLSmVXdXo0WFRH
+            dDBYbk5FOUxmK0N3ZkFCMkV4TW1KYjAKLS0tIFVvK2pKRjdScTFHUlVBNmYybWlG
+            cTQ5U2Q0Z0F6TXVMQTJJUUNwWEFuQ1UKLu/m8xR+M9WJ5cfSiIS/xRFKF8Zrny2k
+            d35DqLt+wMYSKn4Tzq5eCOlynv5YXLzxt0m0WdazijXtbIK/dNogVw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB0SVJvdGM3OTVTRENYRHlY
+            NkpscVo2bFZocFFDTnRJdFovWEZtR3VjYTNBCldEdGxPN0ZyTjVaWDlyazFBU2tE
+            MDhRaEJxZC9pUGliaW14VGpFK1VHVEUKLS0tIC9DWEVlVWUxVFBSNGlmeXRFNWdr
+            blZhSnh1NFMxM1NYck4rbHNtbnpkT2MK6xzChCYFyhsAf25Zsv2K/u/B6zqZqX3w
+            nv1V32ZSYrrgdIznS+tmU9apF4YyrkoeXazn3RbOamZCo5d7YQzRUg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T18:23:19Z"
+    mac: ENC[AES256_GCM,data:21ZZEXrWDwJzsdhWI3aR2d+3gnvpbCZMQjtGDfYxLXh7nmQbMZe2N1K8A5h8xG2e9TF8DrADRPMHnYPemNzT9ompKGrjacRweZpL+HTP/uLNBPeFQBG3bUvGrN25BS2iNFfIAUVz8h8XnzcOtD9Aec4czxtQX7oQQbdY9al9v0g=,iv:FY6gLAImdf2B7HBypBeEzNZgP8uXSPmUyzGysRhragI=,tag:rFOSM4FDZTjwgxs7e0HAvQ==,type:str]
+    version: 3.13.3

@@ -28,6 +28,8 @@ deploy/
     SOUL.md
     credentials.sops.yaml       # Bifrost key + agent API/A2A tokens
     kanban-intake.sops.yaml     # token for the kanban intake (optional per agent)
+  bob/                          # coding agent, same layout as bitch/, plus:
+    git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
 ```
 
 ## Change an agent
