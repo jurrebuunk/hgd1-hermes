@@ -12,4 +12,4 @@ components:
   - ../../components/egress/default
 configMapGenerator:
   - name: kanban-board
-    files: [board.py, index.html, oauth2-proxy.cfg]
+    files: [oauth2-proxy.cfg]
