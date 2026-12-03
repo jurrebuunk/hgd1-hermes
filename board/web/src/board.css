@@ -18,6 +18,20 @@ body {
   gap: 8px;
 }
 
+/* flatwork's avatar doesn't size an <img>: fill the circle with it. */
+.board-user-avatar {
+  position: relative;
+}
+
+.board-user-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
 .board-small {
   font-size: 12px;
 }
@@ -69,17 +83,16 @@ body {
   padding: 0 24px 24px;
 }
 
-/* At least the frame's height, so the columns run to the bottom. */
+/* The frame above fills the page, so it scrolls from anywhere on it; the
+   columns themselves are only as tall as their cards. */
 .board-columns {
   display: flex;
   gap: 12px;
-  align-items: stretch;
+  align-items: flex-start;
   min-width: max-content;
-  min-height: 100%;
 }
 
 .board-column {
-  align-self: stretch;
   width: 272px;
   flex: 0 0 272px;
   border: 1px solid var(--fw-border);

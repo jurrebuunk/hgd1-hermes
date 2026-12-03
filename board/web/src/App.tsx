@@ -398,7 +398,7 @@ export function App() {
 function UserAvatar({ name, picture }: { name: string; picture: string }) {
   const [failed, setFailed] = useState(false);
   return (
-    <Avatar online title={name}>
+    <Avatar online title={name} className="board-user-avatar">
       {picture && !failed ? (
         <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       ) : (
