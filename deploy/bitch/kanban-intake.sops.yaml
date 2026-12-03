@@ -1,0 +1,34 @@
+# Token for the kanban intake sidecar (../shared/kanban-intake/README.md).
+# Callers (Brainstem) hold a copy in their own namespace.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-kanban-intake
+    namespace: hermes-bitch
+type: Opaque
+stringData:
+    KANBAN_INTAKE_TOKEN: ENC[AES256_GCM,data:0MUAbADDIOMGVeGmx39QtgsqjCMpKDu+O0+IKUZL5z+qo/nWy+BYAQBVel8HMK0meRiKfPupC8TG6PZF501fvw==,iv:Tl5BzPbrmAfpM30LTS3kq890I0tuqBFxcFLm7oDC84I=,tag:mPwiNW0hcAfS0OFAVWbs6g==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBwY1hNK08vTU5jc0Q5MlFM
+            V0R4YnhvWjZLdTlBblEvVnhVSmVnREFhT3lBClF4K2IvUStrYUJPU0VSQ2p2bXB3
+            cExuNzVWUWhPWDRmb21ZWEswV0h5Rm8KLS0tIGFUQnJJU1Jhc1EyRENxbWt1b00z
+            NzM2akkrSlR5eWhUSWxqVDU4NGF3aVkKr0fmtm91ViVgvM6M5ndvAJC23z4k9wO0
+            13bbOu1CVt91CBBZiBD6BEUJRdDY3ke1PxlJ5M7r3vfHQINz/KeQsw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBjeGM3N0x6ek16N2FyUTBp
+            UjRNYm5VcExDUzRlYit5Y3VpeUFnOVZVNUJrCno3ZU9QY0Zna1ZiQ2s1R0VSaUR0
+            WGxsZnU4Qlc0RE1CKzVBWkljcWdTWmcKLS0tIG9ieW1tNFgvaERGSExqaklzaDNi
+            QWZuMHhHczJ2U0oremlwYnQ0bDVtaGMK73bwIsFm9s3smaYGPQevMhaUAWSwmU50
+            wA+fZ+iipeHKTeHab+q+d5+og+PjMj6DED+AK2k21AVpftRN9Tx2Ng==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T18:21:15Z"
+    mac: ENC[AES256_GCM,data:ptB7sR/3wZa8K/kw+3yvOgSVsgjf9Jy+pwG1RHtLo2fumOOjwutjtKS4EcaztwbS0K3H9xbpQu+7JqMTxNy8WWmGv8FPMn/qA/RljEVFaLfsPnS+znlSqyPvsya/TWtv3h3u3irF6x8QQBFJqMkIyD7xYASDmCOu4r15k81zNgM=,iv:3RlCMh8tPA2g8SdeI3liqr7qac9pQEq+bRf8BjSjXyE=,tag:I5al8fJbzdQtBuNzTR7cWw==,type:str]
+    version: 3.13.3

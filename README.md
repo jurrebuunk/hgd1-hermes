@@ -15,6 +15,7 @@ deploy/
     nix/wrapper                 # nix* wrappers that garbage-collect over budget
     HERMES.md                   # environment notes every agent loads (Nix, home)
     mcp-schema-fix/             # TEMPORARY MCP proxy sidecar; see its README.md
+    kanban-intake/              # sidecar: apps add kanban tasks (README.md there)
     skills/<name>/SKILL.md      # shared skills, read-only in every agent as category hgd1
     s3-credentials.sops.yaml    # S3 user hermes, bucket hermes-state
     service.yaml
@@ -26,6 +27,7 @@ deploy/
     config.yaml
     SOUL.md
     credentials.sops.yaml       # Bifrost key + agent API/A2A tokens
+    kanban-intake.sops.yaml     # token for the kanban intake (optional per agent)
   bob/                          # coding agent, same layout as bitch/, plus:
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
 ```
@@ -59,6 +61,7 @@ cluster addresses; they do not resolve from an ordinary laptop or the internet.
 |---|---|---|
 | OpenAI-compatible agent API | `http://hermes.hermes-bitch.svc.cluster.local:8642/v1` | services, applications, OpenAI SDKs |
 | A2A | `http://hermes.hermes-bitch.svc.cluster.local:9900` | other agents and task orchestrators |
+| Kanban intake | `http://hermes.hermes-bitch.svc.cluster.local:8650` | apps adding tasks to the board ([kanban-intake](deploy/shared/kanban-intake/README.md)) |
 | Native management | port 9119, through port-forward | Jurre's Hermes Desktop client |
 
 These interfaces run **the full agent**, including its server-side tools, not

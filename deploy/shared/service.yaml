@@ -10,3 +10,5 @@ spec:
     - { name: native, port: 9119, targetPort: native }
     - { name: openai, port: 8642, targetPort: openai }
     - { name: a2a, port: 9900, targetPort: a2a }
+    # Kanban intake sidecar (kanban-intake/README.md).
+    - { name: kanban-intake, port: 8650, targetPort: 8650 }
