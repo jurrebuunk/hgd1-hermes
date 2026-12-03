@@ -1,0 +1,5 @@
+# Not part-of hermes: the board is no agent and gets no Bifrost access.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hermes-board

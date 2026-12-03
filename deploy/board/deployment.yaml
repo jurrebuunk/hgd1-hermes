@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kanban-board
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: kanban-board }
+  template:
+    metadata:
+      labels: { app: kanban-board }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10000
+        runAsGroup: 10000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        # Keycloak login (/admins) in front of the board.
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+          args: [--config=/config/oauth2-proxy.cfg]
+          ports: [{ name: http, containerPort: 4180 }]
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: kanban-board, key: oidc-client-secret } }
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: { secretKeyRef: { name: kanban-board, key: cookie-secret } }
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 30
+          securityContext: &security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+        # Reads every agent's board through its kanban intake (read-only token).
+        - name: board
+          image: python:3.14.10-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+          command: [python3, /app/board.py]
+          env:
+            # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
+            - { name: AGENTS, value: bitch bob }
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            - name: KANBAN_READ_TOKEN
+              valueFrom: { secretKeyRef: { name: kanban-board, key: KANBAN_READ_TOKEN } }
+          readinessProbe:
+            exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"] }
+            periodSeconds: 30
+          securityContext: *security
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /app, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: kanban-board }

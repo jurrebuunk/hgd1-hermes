@@ -1,0 +1,33 @@
+# Read-only kanban token, shared by every agent (kanban-intake/README.md).
+# The board (../board/secrets.sops.yaml) holds the same value.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-kanban-read
+type: Opaque
+stringData:
+    KANBAN_READ_TOKEN: ENC[AES256_GCM,data:HCQtDkIoEOdimiHnj95huAXdeWkZoC+hANKEgWsCrZifCTl3ohIeoRaJ1Q==,iv:UWWBW2RWX+RZNyQ2R4G1MXgCXq2UO3imd3sXVcunjFE=,tag:ISz7lQ/H3yFfzuQzVggcjA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB5L0hCa213RmtaWWxCTGM4
+            cU0wL09DbXo3Ti84bWRYZHVYUThIbUhMUG0wCmZVcnRvRStkNmFlV0FsTUs4c0Zn
+            Wi9JZ0Y3clR2Ry9OOFE3VklnQjlWSUUKLS0tIHl4NklhMWlWTUM2Mjk3QkNtSXRy
+            T1NCTXprUHR0cTV4b3JMem9qenVXMGcKXJI7MhAH04qygeTH+DYTJMwkuedfSVsf
+            1aJm8pUoy6CDbWP5L5Uy0eVX7qc4gy3h6LR1v7wpPjB4K7T/8xd2qw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBhbWlBaEovRVMrRE4vUmUw
+            QzVhMFc4NGRxcnNBRFZDcUE0SFI2cDlTbFVFCjczd2plOTZsOG9ZZSs3eHg1b0tr
+            RGcxa3RpWm1CS21NaTh6NDdzbW5NaFUKLS0tIHhiU2NRZkovcVJ2RXhwTzBBc3Jq
+            WFZzamdHZTBJT3N3YnNpc0FiT0gxY2cKSCirZpj7/snKQJP87MBAhxur8IwK5x9x
+            T4oWcPrzYgL3a/UlMU1neNcq1wIREPGcO8I/l/lphKCIaefHAmUp3g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-03T18:55:07Z"
+    mac: ENC[AES256_GCM,data:UjoWFRYsjaAKOOj3N/yeAD4h6Ltm8RfOaRV3u9XhfmFiahmTrFsZGJ7t1pjGF1rhD0WOZ205PkqJaOfOg6wNbN3XwtZ+iUjz698cag4TOxdUVXR5lYWj2B8D7GtCpDH/VWzGAS3lSf7zqSxCG5M2/ycywUae1ZxdQOlek5wrJkc=,iv:gxt6yTMcwLIldW/vQVcuaVbplhHPP3YQtHE8mrXLhKM=,tag:B8u6BDFpOoiy6+C233hROQ==,type:str]
+    version: 3.13.3

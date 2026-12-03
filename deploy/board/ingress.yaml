@@ -1,0 +1,20 @@
+# Over WARP only: the internal Traefik, a private hostname route on
+# hgd1-internal, no public DNS record.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kanban-board
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: internal
+  tls:
+    - hosts: [kanban.buunk.org]
+      secretName: kanban-board-tls
+  rules:
+    - host: kanban.buunk.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: kanban-board, port: { number: 80 } } }

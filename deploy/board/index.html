@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Board</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --column: #eef1f4; --card: #ffffff; --border: #d1d9e0;
+    --text: #1f2328; --muted: #59636e; --accent: #0969da; --danger: #d1242f;
+    --shadow: 0 1px 0 rgba(31, 35, 40, .04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --column: #151b23; --card: #212830; --border: #3d444d;
+      --text: #f0f6fc; --muted: #9198a1; --accent: #4493f8; --danger: #f85149;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--card);
+  }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .filter {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 3px;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--card);
+    color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .filter[aria-pressed="false"] { opacity: .45; }
+  .filter.down { border-color: var(--danger); }
+  .status { margin-left: auto; color: var(--muted); font-size: 12px; }
+  main {
+    display: flex; gap: 12px; padding: 16px; overflow-x: auto;
+    align-items: flex-start; min-height: calc(100vh - 58px);
+  }
+  .column {
+    flex: 0 0 300px; max-width: 300px; background: var(--column);
+    border: 1px solid var(--border); border-radius: 8px;
+  }
+  .column h2 {
+    display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px;
+    font-size: 14px; font-weight: 600;
+  }
+  .count {
+    min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--border);
+    color: var(--text); font-size: 12px; font-weight: 500; text-align: center;
+  }
+  .cards { display: flex; flex-direction: column; gap: 8px; padding: 0 8px 8px; }
+  .empty { color: var(--muted); font-size: 12px; padding: 4px 4px 8px; }
+  .card {
+    display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+    background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; box-shadow: var(--shadow); cursor: pointer;
+  }
+  .card:hover, .card:focus-visible { border-color: var(--accent); outline: none; }
+  .meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .title { margin: 2px 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+  .foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .who { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+  .label {
+    padding: 0 7px; border: 1px solid var(--border); border-radius: 999px;
+    font-size: 12px; color: var(--muted);
+  }
+  .label.warn { border-color: var(--danger); color: var(--danger); }
+  .avatar {
+    display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none;
+    border-radius: 50%; color: #fff; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  }
+  dialog {
+    width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px);
+    border: 1px solid var(--border); border-radius: 12px; padding: 0;
+    background: var(--card); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(1, 4, 9, .5); }
+  .sheet { padding: 16px 20px 20px; }
+  .sheet h3 { margin: 4px 0 12px; font-size: 18px; overflow-wrap: anywhere; }
+  .sheet h4 { margin: 16px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; }
+  .sheet pre {
+    margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .assignee { display: flex; align-items: center; gap: 8px; }
+  .close {
+    float: right; border: 0; background: none; color: var(--muted);
+    font-size: 20px; line-height: 1; cursor: pointer;
+  }
+  @media (max-width: 640px) {
+    main { padding: 12px; }
+    .column { flex-basis: 85vw; max-width: 85vw; }
+    .status { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent board</h1>
+  <div class="filters" id="filters" aria-label="Agents"></div>
+  <div class="status" id="status">Loading…</div>
+</header>
+<main id="board"></main>
+<dialog id="detail"><div class="sheet" id="sheet"></div></dialog>
+<script>
+const REFRESH_MS = 15000;
+const hidden = new Set();
+let data = { agents: [], columns: [], tasks: [] };
+
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+// One colour per agent, in AGENTS order, so similar names still differ.
+const PALETTE = ["#0969da", "#bf3989", "#1a7f37", "#bc4c00", "#8250df", "#0e7490", "#9a6700", "#cf222e"];
+function color(name) {
+  const i = data.agents.findIndex((a) => a.name === name);
+  return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
+}
+
+function avatar(agent, size) {
+  const a = el("span", "avatar", agent.slice(0, 1));
+  a.style.background = color(agent);
+  if (size) { a.style.width = a.style.height = size + "px"; a.style.fontSize = size / 2 + "px"; }
+  a.title = agent;
+  return a;
+}
+
+const columnName = (s) => s.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+function ago(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+const when = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "";
+
+function renderFilters() {
+  const box = document.getElementById("filters");
+  box.replaceChildren();
+  for (const agent of data.agents) {
+    const b = el("button", "filter" + (agent.ok ? "" : " down"));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(!hidden.has(agent.name)));
+    b.title = agent.ok ? `Show or hide ${agent.name}'s tasks` : `${agent.name}: ${agent.error}`;
+    b.append(avatar(agent.name), agent.name + (agent.ok ? "" : " (unreachable)"));
+    b.onclick = () => {
+      hidden.has(agent.name) ? hidden.delete(agent.name) : hidden.add(agent.name);
+      render();
+    };
+    box.append(b);
+  }
+}
+
+function card(task) {
+  const c = el("button", "card");
+  c.type = "button";
+  const meta = el("div", "meta");
+  meta.append(el("span", null, task.id));
+  if (task.created_at) meta.append(el("span", null, "· " + ago(task.created_at)));
+  c.append(meta, el("div", "title", task.title || "(untitled)"));
+  const foot = el("div", "foot");
+  if (task.tenant) foot.append(el("span", "label", task.tenant));
+  if (task.priority) foot.append(el("span", "label", "P" + task.priority));
+  if (task.progress) foot.append(el("span", "label", `${task.progress.done}/${task.progress.total}`));
+  if (task.comment_count) foot.append(el("span", "label", `💬 ${task.comment_count}`));
+  if (task.warnings) foot.append(el("span", "label warn", `⚠ ${task.warnings.count}`));
+  const who = el("span", "who");
+  who.append(avatar(task.agent), task.agent);
+  foot.append(who);
+  c.append(foot);
+  c.onclick = () => openTask(task);
+  return c;
+}
+
+function openTask(task) {
+  const sheet = document.getElementById("sheet");
+  sheet.replaceChildren();
+  const close = el("button", "close", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close");
+  close.onclick = () => document.getElementById("detail").close();
+  sheet.append(close, el("div", "meta", `${columnName(task.status)} · ${task.id}`), el("h3", null, task.title || "(untitled)"));
+  const who = el("div", "assignee");
+  who.append(avatar(task.agent, 24), el("span", null,
+    task.assignee && task.assignee !== "default" ? `${task.agent} (profile ${task.assignee})` : task.agent));
+  sheet.append(el("h4", null, "Assignee"), who);
+  const facts = [
+    ["Tenant", task.tenant], ["Priority", task.priority],
+    ["Created", when(task.created_at)], ["Started", when(task.started_at)], ["Completed", when(task.completed_at)],
+  ].filter(([, v]) => v);
+  for (const [k, v] of facts) sheet.append(el("h4", null, k), el("div", null, String(v)));
+  if (task.body) sheet.append(el("h4", null, "Description"), el("pre", null, task.body));
+  if (task.latest_summary) sheet.append(el("h4", null, "Latest summary"), el("pre", null, task.latest_summary));
+  document.getElementById("detail").showModal();
+}
+
+function render() {
+  renderFilters();
+  const main = document.getElementById("board");
+  main.replaceChildren();
+  const shown = data.tasks.filter((t) => !hidden.has(t.agent));
+  for (const name of data.columns) {
+    const tasks = shown.filter((t) => t.status === name);
+    const col = el("section", "column");
+    const h = el("h2", null, columnName(name));
+    h.append(el("span", "count", String(tasks.length)));
+    const list = el("div", "cards");
+    tasks.length ? list.append(...tasks.map(card)) : list.append(el("div", "empty", "Nothing here"));
+    col.append(h, list);
+    main.append(col);
+  }
+  if (!data.columns.length) main.append(el("div", "empty", "No boards could be read."));
+}
+
+async function refresh() {
+  const status = document.getElementById("status");
+  try {
+    const r = await fetch("api/board", { cache: "no-store", credentials: "same-origin" });
+    if (r.status === 401 || r.status === 403 || r.redirected) { location.reload(); return; }
+    data = await r.json();
+    render();
+    const down = data.agents.filter((a) => !a.ok).length;
+    status.textContent = `${data.tasks.length} tasks · ${data.agents.length} agents` +
+      (down ? ` · ${down} unreachable` : "") + ` · updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) {
+    status.textContent = "Couldn't refresh: " + e.message;
+  }
+}
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+</script>
+</body>
+</html>
