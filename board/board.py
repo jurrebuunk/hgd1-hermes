@@ -7,8 +7,10 @@ built into DIST. See README.md.
 
   GET /            the page (DIST/index.html), and its files under /assets/
   GET /api/board   {agents: [...], columns: [...], tasks: [...]}
+  GET /api/me      {name, username, email, picture}: who is signed in
   GET /healthz     liveness
 """
+import base64
 import http.client
 import json
 import mimetypes
@@ -72,6 +74,25 @@ def merged():
     return {"agents": agents, "columns": columns, "tasks": tasks}
 
 
+def me(authorization):
+    """The signed-in person, from the ID token OAuth2 Proxy passes as Bearer
+    (pass_authorization_header). The proxy has checked it, and only the proxy
+    reaches this loopback port, so the claims are read, not re-verified."""
+    try:
+        payload = authorization.removeprefix("Bearer ").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        return {}
+    picture = claims.get("picture") or ""
+    return {
+        "name": claims.get("name") or claims.get("preferred_username") or "",
+        "username": claims.get("preferred_username") or "",
+        "email": claims.get("email") or "",
+        # Keycloak's picture attribute: an https:// address (the hub's /avatars).
+        "picture": picture if picture.startswith("https://") else "",
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "kanban-board"
 
@@ -86,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "img-src 'self' data:; frame-ancestors 'none'")
+                         "img-src 'self' data: https:; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -109,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
             self.static("index.html", "no-store")
         elif path.startswith("/assets/"):
             self.static(path.lstrip("/"), "public, max-age=31536000, immutable")
+        elif path == "/api/me":
+            self.send(200, "application/json", json.dumps(me(self.headers.get("Authorization", ""))).encode())
         elif self.path == "/api/board":
             self.send(200, "application/json", json.dumps(merged()).encode())
         elif self.path == "/healthz":

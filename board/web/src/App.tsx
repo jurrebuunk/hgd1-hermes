@@ -37,8 +37,8 @@ type Task = {
   warnings: { count: number } | null;
 };
 type Board = { agents: Agent[]; columns: string[]; tasks: Task[] };
-// GET /oauth2/userinfo (OAuth2 Proxy): who is signed in.
-type User = { email?: string; preferredUsername?: string; user?: string };
+// GET /api/me (board.py, from the Keycloak ID token): who is signed in.
+type User = { name: string; username: string; email: string; picture: string };
 
 const REFRESH_MS = 15000;
 const modeKey = "board.mode";
@@ -259,7 +259,7 @@ export function App() {
   }, [refresh]);
 
   useEffect(() => {
-    fetch("oauth2/userinfo", { credentials: "same-origin" })
+    fetch("api/me", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then(setUser)
       .catch(() => setUser(null));
@@ -277,7 +277,7 @@ export function App() {
     tasks.filter((t) => t.status !== "done" && (agent === "all" || t.agent === agent)).length;
   const visible = tasks.filter((t) => filter === "all" || t.agent === filter);
   const down = agents.filter((a) => !a.ok);
-  const userName = user?.preferredUsername || user?.email || user?.user || "";
+  const userName = user?.name || user?.username || user?.email || "";
 
   const toggleMode = () => {
     const next = mode === "dark" ? "light" : "dark";
@@ -310,11 +310,7 @@ export function App() {
             <ButtonLink variant="secondary" href="oauth2/sign_out" leadingIcon={<Icon name="logout" />}>
               Log out
             </ButtonLink>
-            {userName && (
-              <Avatar online title={userName}>
-                {initials(userName)}
-              </Avatar>
-            )}
+            {userName && <UserAvatar name={userName} picture={user?.picture ?? ""} />}
           </div>
         }
       />
@@ -395,6 +391,20 @@ export function App() {
 
       <TaskDialog task={open} agentIndex={open ? (agentIndex.get(open.agent) ?? 0) : 0} onClose={() => setOpen(null)} />
     </FlatworkRoot>
+  );
+}
+
+// The Keycloak profile picture; initials when there is none or it won't load.
+function UserAvatar({ name, picture }: { name: string; picture: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <Avatar online title={name}>
+      {picture && !failed ? (
+        <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      ) : (
+        initials(name)
+      )}
+    </Avatar>
   );
 }
 
