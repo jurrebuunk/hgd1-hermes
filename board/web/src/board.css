@@ -1,0 +1,259 @@
+/* Layout around the flatwork components; colours and type come from the theme. */
+body {
+  margin: 0;
+}
+
+.board-root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-nav-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-small {
+  font-size: 12px;
+}
+
+.board-tiny {
+  font-size: 11px;
+}
+
+.board-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px 24px;
+  min-width: 0;
+}
+
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.board-head h1,
+.board-head p {
+  margin: 0;
+}
+
+.board-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.board-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-scroll {
+  overflow-x: auto;
+  margin: 0 -24px;
+  padding: 0 24px 8px;
+}
+
+.board-columns {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: max-content;
+}
+
+.board-column {
+  width: 272px;
+  flex: 0 0 272px;
+  border: 1px solid var(--fw-border);
+  border-radius: var(--fw-r-md);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px;
+}
+
+.board-column-name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.board-column-count {
+  margin-left: auto;
+}
+
+.board-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.board-empty {
+  border: 1px dashed var(--fw-border-strong);
+  border-radius: var(--fw-r-sm);
+  padding: 20px 12px;
+  text-align: center;
+}
+
+.board-card {
+  position: relative;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color var(--fw-motion-fast) var(--fw-easing);
+}
+
+.board-card:hover,
+.board-card:focus-within {
+  border-color: var(--fw-border-hover);
+}
+
+.board-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-card-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--fw-heading);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.board-card-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.board-card-title:focus-visible {
+  outline: none;
+}
+
+.board-card-title:focus-visible::after {
+  outline: 2px solid var(--fw-focus);
+  outline-offset: 2px;
+}
+
+.board-note {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.board-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-progress > :first-child {
+  flex: 1;
+}
+
+.board-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fw-border);
+}
+
+.board-agent {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fw-heading);
+}
+
+.board-card-meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.board-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.board-warn {
+  color: var(--fw-warning);
+}
+
+.board-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.board-detail h3 {
+  margin: 0 0 6px;
+}
+
+.board-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--fw-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--fw-border);
+  border-radius: var(--fw-r-sm);
+  background: var(--fw-surface-2);
+}
+
+@media (max-width: 720px) {
+  .board-main {
+    padding: 16px;
+  }
+  .board-scroll {
+    margin: 0 -16px;
+    padding: 0 16px 8px;
+  }
+  .board-column {
+    width: 85vw;
+    flex-basis: 85vw;
+  }
+  .board-hide-narrow {
+    display: none;
+  }
+}
