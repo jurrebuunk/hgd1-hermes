@@ -3,4 +3,5 @@ kind: Kustomization
 resources:
   - bitch
   - bob
+  - board               # read-only kanban board of the agents above
   - bifrost-access.yaml

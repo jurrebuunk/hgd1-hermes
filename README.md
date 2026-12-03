@@ -30,6 +30,7 @@ deploy/
     kanban-intake.sops.yaml     # token for the kanban intake (optional per agent)
   bob/                          # coding agent, same layout as bitch/, plus:
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
+  board/                        # read-only kanban board of all agents (kanban.buunk.org)
 ```
 
 ## Change an agent
@@ -45,12 +46,25 @@ entry in that agent's `kustomization.yaml`; don't copy the Deployment.
 Copy **only** `deploy/bitch/` to, for example, `deploy/researcher/`.
 Change the namespace in its `namespace.yaml` and `kustomization.yaml` to
 `hermes-researcher`, edit its config/personality, and add `researcher` to
-`deploy/kustomization.yaml`. Create fresh credentials; never copy another
-agent's encrypted Secret. That's it: all workload/network YAML stays shared.
+`deploy/kustomization.yaml` and to `AGENTS` in `deploy/board/deployment.yaml`.
+Create fresh credentials; never copy another agent's encrypted Secret. That's
+it: all workload/network YAML stays shared.
 
 Each agent has its own namespace, pod, runtime state, ConfigMap and Secret.
 The Service/Deployment are named `hermes` inside each namespace. Agent names
 and A2A URLs derive from the namespace, not hardcoded agent settings.
+
+## Kanban board
+
+<https://kanban.buunk.org> over WARP, Keycloak `/admins` only: one read-only
+board with every agent's tasks, each card showing which agent it belongs to.
+`deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of
+`board.py` + `index.html` on loopback. Every 15 seconds the page asks the board,
+which reads `GET /board` from each agent in `AGENTS` through its kanban intake
+sidecar (port 8650) with the shared read-only token `KANBAN_READ_TOKEN`. The
+management token never leaves the agents. The Keycloak client `hermes-board`,
+the CoreDNS name and the route list live in hgd1-k8s; the private hostname
+route `kanban.buunk.org` is on tunnel `hgd1-internal` in Cloudflare Zero Trust.
 
 ## How other systems use Bitch
 

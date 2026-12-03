@@ -19,3 +19,11 @@ spec:
         - { protocol: TCP, port: 8642 }
         - { protocol: TCP, port: 9900 }
         - { protocol: TCP, port: 8650 }
+    # The kanban board (../board) reads every agent's board, nothing else.
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: hermes-board }
+          podSelector:
+            matchLabels: { app: kanban-board }
+      ports:
+        - { protocol: TCP, port: 8650 }
