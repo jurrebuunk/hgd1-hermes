@@ -26,6 +26,8 @@ deploy/
     config.yaml
     SOUL.md
     credentials.sops.yaml       # Bifrost key + agent API/A2A tokens
+  bob/                          # coding agent, same layout as bitch/, plus:
+    git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
 ```
 
 ## Change an agent

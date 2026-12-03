@@ -9,4 +9,4 @@ Nix with flakes is available for any task, like a skill:
 
 The Nix store (/nix) is a cache outside your home: packages may be gone after a restart and simply download again, and garbage collection runs automatically when it grows past 5 GB. Don't add GC roots or result symlinks you don't need.
 
-GitHub: if you have github MCP tools, use them for everything on GitHub (repos, issues, pull requests, reviews, Actions). There is no GitHub token in your pod, so gh and git push won't work; public repos can still be cloned with git.
+GitHub: if you have github MCP tools, use them for everything on GitHub (repos, issues, pull requests, reviews, Actions). There is no GitHub token in your pod, so gh won't work. git push works only if your pod has a git SSH key (GIT_SSH_COMMAND is set); otherwise public repos can still be cloned with git.

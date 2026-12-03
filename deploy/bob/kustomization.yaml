@@ -1,0 +1,42 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hermes-bob
+resources:
+  - namespace.yaml
+  - credentials.sops.yaml
+  - git-ssh.sops.yaml
+components:
+  - ../shared
+configMapGenerator:
+  - name: hermes-config
+    files: [config.yaml, SOUL.md]
+patches:
+  # git over SSH with Bob's key (on Jurre's account: push/pull his repos), always
+  # committing as Bob. Environment variables beat any git config he writes himself.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hermes
+      spec:
+        template:
+          spec:
+            containers:
+              - name: hermes
+                env:
+                  - { name: GIT_AUTHOR_NAME, value: Bob }
+                  - { name: GIT_AUTHOR_EMAIL, value: bob@buunk.org }
+                  - { name: GIT_COMMITTER_NAME, value: Bob }
+                  - { name: GIT_COMMITTER_EMAIL, value: bob@buunk.org }
+                  - name: GIT_SSH_COMMAND
+                    value: ssh -i /etc/git-ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/etc/git-ssh/known_hosts -o StrictHostKeyChecking=yes
+                  # https://github.com/ URLs go over SSH too, so clones can push.
+                  - { name: GIT_CONFIG_COUNT, value: "1" }
+                  - { name: GIT_CONFIG_KEY_0, value: url.git@github.com:.insteadOf }
+                  - { name: GIT_CONFIG_VALUE_0, value: https://github.com/ }
+                volumeMounts:
+                  - { name: git-ssh, mountPath: /etc/git-ssh, readOnly: true }
+            volumes:
+              # Root-owned, so ssh accepts the key while the hermes user (10000) reads it.
+              - name: git-ssh
+                secret: { secretName: hermes-git-ssh, defaultMode: 0444 }

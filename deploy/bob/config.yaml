@@ -1,0 +1,68 @@
+# Administrator-managed scope: mounted read-only at /etc/hermes/config.yaml.
+# These leaves take precedence over mutable home config and client-side changes.
+# Bifrost provider 'subscriptions' (CLIProxyAPI): ChatGPT subscription model.
+model:
+  provider: custom
+  base_url: http://api.bifrost.svc.cluster.local/v1
+  default: subscriptions/gpt-6.2-astra
+  api_mode: chat_completions
+
+terminal:
+  backend: local
+  cwd: /opt/data
+
+webapp:
+  enabled: false
+
+onboarding:
+  run: false
+
+security:
+  redact_secrets: true
+
+# Full autonomy inside its own pod: nobody can answer approval prompts over the
+# API, so "manual" would just stall or deny commands. The pod is the sandbox.
+approvals:
+  mode: "off"
+
+# Nothing starts on its own: work only begins from a request (chat, API, A2A,
+# webhook). No cron tool (the scheduler then has no jobs to fire), and no
+# idle-time skill curator.
+curator:
+  enabled: false
+
+# The board's embedded dispatcher picks up ready tasks every minute, one at a time.
+kanban:
+  max_in_progress: 1
+
+gateway:
+  # One agent/home per deployment. Do not serve sibling profiles implicitly.
+  multiplex_profiles: false
+  api_server:
+    enabled: true
+    host: 0.0.0.0
+    port: 8642
+    max_concurrent_runs: 2
+  platforms:
+    a2a:
+      enabled: true
+      extra:
+        port: 9900
+
+# No Telegram/Discord/Slack/etc. and no paid auxiliary tool backends (web uses
+# Hermes's keyless search). Add MCP servers, providers, tools, and peers here.
+platform_toolsets:
+  cli: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
+  api_server: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
+  a2a: [terminal, file, code_execution, web, skills, memory, session_search, todo, kanban, delegation, a2a]
+
+mcp_servers:
+  # All GitHub tools, through Bifrost's Virtual MCP for this agent's key. The
+  # GitHub token stays in Bifrost; this pod only has its Bifrost key.
+  # Via the temporary mcp-schema-fix sidecar (shared/mcp-schema-fix/README.md);
+  # without it: http://api.bifrost.svc.cluster.local/mcp/bob-github
+  github:
+    url: http://127.0.0.1:8090/mcp/bob-github
+    headers:
+      x-bf-vk: ${OPENAI_API_KEY}
+a2a_agents: {}

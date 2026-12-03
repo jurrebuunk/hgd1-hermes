@@ -7,7 +7,7 @@ author: hgd1-hermes
 
 # Issues
 
-You oversee; coding agents implement. Issues are how work gets to them.
+Overseers (like Bitch) file issues; coding agents (like Bob) implement them. If your SOUL says you build, skip "Implementation requests" and implement on a branch with a pull request that references the issue.
 
 ## Implementation requests
 - Trivial (one line, typo, version bump, config value, no logic or tests affected): do it yourself through the GitHub MCP tools on a new branch with a pull request, never straight to the default branch.
