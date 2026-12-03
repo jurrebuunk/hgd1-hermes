@@ -31,6 +31,15 @@ approvals:
 curator:
   enabled: false
 
+# Brainstem keeps one API session per input for a day (rotating early on busy
+# days), so keep long sessions lean: compact sooner than the 0.50 default, and
+# compact a session that comes back after 30 minutes idle before replying.
+compression:
+  threshold: 0.40
+  target_ratio: 0.20
+  protect_last_n: 20
+  idle_compact_after_seconds: 1800
+
 # The board's embedded dispatcher picks up ready tasks every minute, one at a time.
 kanban:
   max_in_progress: 1

@@ -1,0 +1,45 @@
+# Native sidecar next to Hermes. Apps call it on 8650 with KANBAN_INTAKE_TOKEN;
+# it calls the board API on 127.0.0.1:9119 with the management token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: kanban-intake
+          image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+          restartPolicy: Always
+          command: [/opt/hermes/.venv/bin/python3, /opt/kanban-intake/intake.py]
+          ports:
+            - { name: kanban-intake, containerPort: 8650 }
+          env:
+            - { name: LISTEN_PORT, value: "8650" }
+            # The agent's own profile: unassigned tasks would never be dispatched.
+            - { name: KANBAN_DEFAULT_ASSIGNEE, value: default }
+            - name: HERMES_DASHBOARD_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-credentials, key: HERMES_DASHBOARD_SESSION_TOKEN }
+            # Per agent, optional: without it the intake refuses every request.
+            - name: KANBAN_INTAKE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-kanban-intake, key: KANBAN_INTAKE_TOKEN, optional: true }
+          startupProbe:
+            tcpSocket: { port: 8650 }
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            runAsUser: 10000
+            runAsGroup: 10000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 96Mi }
+          volumeMounts:
+            - { name: kanban-intake, mountPath: /opt/kanban-intake, readOnly: true }
+      volumes:
+        - name: kanban-intake
+          configMap: { name: kanban-intake }
