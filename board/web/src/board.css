@@ -3,10 +3,13 @@ body {
   margin: 0;
 }
 
+/* The page is the viewport; only the board area scrolls, both ways. */
 .board-root {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .board-nav-end {
@@ -28,8 +31,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px 24px 24px;
+  padding: 20px 24px 0;
   min-width: 0;
+  min-height: 0;
 }
 
 .board-head {
@@ -58,19 +62,24 @@ body {
 }
 
 .board-scroll {
-  overflow-x: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   margin: 0 -24px;
-  padding: 0 24px 8px;
+  padding: 0 24px 24px;
 }
 
+/* At least the frame's height, so the columns run to the bottom. */
 .board-columns {
   display: flex;
   gap: 12px;
-  align-items: flex-start;
+  align-items: stretch;
   min-width: max-content;
+  min-height: 100%;
 }
 
 .board-column {
+  align-self: stretch;
   width: 272px;
   flex: 0 0 272px;
   border: 1px solid var(--fw-border);
@@ -243,11 +252,11 @@ body {
 
 @media (max-width: 720px) {
   .board-main {
-    padding: 16px;
+    padding: 16px 16px 0;
   }
   .board-scroll {
     margin: 0 -16px;
-    padding: 0 16px 8px;
+    padding: 0 16px 16px;
   }
   .board-column {
     width: 85vw;
