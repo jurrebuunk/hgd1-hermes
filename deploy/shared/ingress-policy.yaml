@@ -1,5 +1,6 @@
 # Apps must opt in at BOTH namespace and pod level, then authenticate.
-# This allows agent APIs, not the native management backend on 9119.
+# This allows agent APIs and the kanban intake (8650), not the native
+# management backend on 9119.
 # No public ingress, Traefik, cloudflared, NodePort, or LoadBalancer.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -17,3 +18,4 @@ spec:
       ports:
         - { protocol: TCP, port: 8642 }
         - { protocol: TCP, port: 9900 }
+        - { protocol: TCP, port: 8650 }
