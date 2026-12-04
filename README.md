@@ -30,7 +30,7 @@ deploy/
     kanban-intake.sops.yaml     # token for the kanban intake (optional per agent)
   bob/                          # coding agent, same layout as bitch/, plus:
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
-  board/                        # read-only kanban board of all agents (kanban.buunk.org)
+  board/                        # kanban board of all agents (kanban.buunk.org)
 board/                          # the board's image: board.py + web/ (React, @flatwork-ui/react)
 ```
 
@@ -57,15 +57,19 @@ and A2A URLs derive from the namespace, not hardcoded agent settings.
 
 ## Kanban board
 
-<https://kanban.buunk.org> over WARP, Keycloak `/admins` only: one read-only
-board with every agent's tasks, each card showing which agent it belongs to.
+<https://kanban.buunk.org> over WARP, Keycloak `/admins` only: one board with
+every agent's tasks, each card showing which agent it belongs to. Drag a card
+to another column (or use Move in its dialog) to move it, e.g. from triage to
+ready so the agent starts on it.
 `deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of the
 board on loopback: image `ghcr.io/jurrebuunk/hgd1-hermes-board`, built from
 `board/` (`board.py` and a React page with `@flatwork-ui/react` in `board/web`)
 by `.github/workflows/board-image.yml`. Bump `board/VERSION` with every change
 there, then point `deploy/board/deployment.yaml` at the new tag and digest. Every 15 seconds the page asks the board,
 which reads `GET /board` from each agent in `AGENTS` through its kanban intake
-sidecar (port 8650) with the shared read-only token `KANBAN_READ_TOKEN`. The
+sidecar (port 8650) with the shared read-only token `KANBAN_READ_TOKEN`, and
+moves cards with the shared `KANBAN_MOVE_TOKEN` (status only). Triage cards wait
+for that move: `kanban.auto_decompose` is off in the agents' config. The
 management token never leaves the agents. The Keycloak client `hermes-board`,
 the CoreDNS name and the route list live in hgd1-k8s; the private hostname
 route `kanban.buunk.org` is on tunnel `hgd1-internal` in Cloudflare Zero Trust.

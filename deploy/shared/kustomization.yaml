@@ -6,6 +6,7 @@ resources:
   - ingress-policy.yaml
   - s3-credentials.sops.yaml
   - kanban-read.sops.yaml        # read-only kanban token, the board has a copy
+  - kanban-move.sops.yaml        # moves cards between columns, the board has a copy
 components:
   - ../../components/egress/default
   - ../../components/egress/s3   # state backups to s3.lan.buunk.org

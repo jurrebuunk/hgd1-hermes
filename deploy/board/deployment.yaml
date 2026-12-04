@@ -42,7 +42,7 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /config, readOnly: true }
         # The page (board/web) and every agent's board through its kanban
-        # intake (read-only token). Built from board/ by board-image.yml.
+        # intake (read-only token; moves with the move token). Built from board/ by board-image.yml.
         - name: board
           image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.2.1@sha256:3c1a4898978aaf38688f1b1bd79e213c27baf1666bffa9c655b4288b00b6d4cb
           env:
@@ -50,6 +50,9 @@ spec:
             - { name: AGENTS, value: bitch bob }
             - name: KANBAN_READ_TOKEN
               valueFrom: { secretKeyRef: { name: kanban-board, key: KANBAN_READ_TOKEN } }
+            # Moves cards between columns (status only), through each intake.
+            - name: KANBAN_MOVE_TOKEN
+              valueFrom: { secretKeyRef: { name: kanban-board-move, key: KANBAN_MOVE_TOKEN } }
           readinessProbe:
             exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"] }
             periodSeconds: 30

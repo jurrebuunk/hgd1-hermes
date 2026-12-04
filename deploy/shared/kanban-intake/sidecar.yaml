@@ -29,6 +29,11 @@ spec:
             - name: KANBAN_READ_TOKEN
               valueFrom:
                 secretKeyRef: { name: hermes-kanban-read, key: KANBAN_READ_TOKEN, optional: true }
+            # Shared by all agents (../kanban-move.sops.yaml): moves tasks between
+            # columns (status only), for the board.
+            - name: KANBAN_MOVE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-kanban-move, key: KANBAN_MOVE_TOKEN, optional: true }
           startupProbe:
             tcpSocket: { port: 8650 }
             periodSeconds: 2
