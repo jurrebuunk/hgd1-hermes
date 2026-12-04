@@ -5,6 +5,7 @@ resources:
   - namespace.yaml
   - credentials.sops.yaml
   - git-ssh.sops.yaml
+  - kanban-intake.sops.yaml
 components:
   - ../shared
 configMapGenerator:
