@@ -1,0 +1,33 @@
+# KANBAN_MOVE_TOKEN matches ../shared/kanban-move.sops.yaml: the board moves
+# cards between columns through each agent's kanban intake.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: kanban-board-move
+type: Opaque
+stringData:
+    KANBAN_MOVE_TOKEN: ENC[AES256_GCM,data:4/NVT39LUj6/hvvvvaNVMqM1KDUjttXeK3dBOnIgt4fHQoN2Ro5YwdC7Tg==,iv:vdLmiaXuy26+xL+0v90pCpsepys4kQkTz5qwXNsqhvQ=,tag:xUg6uF9I+3QiJHUNJM7E7A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB4TE5qbXdhMmZjMDBzbjMr
+            cVN2eHFOcjVXZkdRSUhkL3dnNWE2QVd4YWdFCmpya0dTK1ltcGo3QktVSmhxZFhF
+            TDcydHZjQ0FYMUozQmtQd3JNNjF5amMKLS0tIE1PZHFYSkVDdU90d3krYkYwWmNm
+            ZW5ieUU5Q3pBN0RMbkduU1hqK1o4R00KF66nHwwlv4ffksA4INs9QahvjOlpxSEz
+            VHytUeDCYpGvXOYnB5iXjNbA7f8JTF2O9bJFo4HM4OuA0YWZatDN/g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYMDJWME93T3ROQi9ndUtC
+            bHdBd0NscU42VFpJNTNJWlBXM2MvRVl0dDNjCjN4MUgvZjdWTkp6RzFtNlJkQ2Nr
+            SloxUXhGaXRaWVZDbWlFM2srcEk3TFUKLS0tIEZVQ1VSaStPaGJFbjZmQUlIUFgx
+            SzcwNlJ0TlNrV2dyRWdaWUVlRW1vRlUKdFvtR2mmr1akKEFjLZPy+B6hNBn+WfnO
+            RhPjQdilh2RLFSvmsT4jKWmWQEUc2t5bOC6R4ZbeXOVtPS0YmmQSyw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-04T18:06:33Z"
+    mac: ENC[AES256_GCM,data:xh7KpXiF4b7FxKzIfPWAWnsybZP+UWWbXlGVI0R1qtvt6ifSsHAhq4lFxRMGbCmSIqqD8JfP/h5uKCZKMSas9Fz7f+hamI9Nri0zfMri78I3QZ44k8CoLyLwP+oAePrDbPCTzDTGPsoUJbF+hb8N6qZitOAumidtUcMebBvkN1s=,iv:z1W42beyqxEkkURnehfazALiOjSucGPP1TtPl4XtrEk=,tag:YGk6zlmN4Rg267s+e9nyPw==,type:str]
+    version: 3.13.3

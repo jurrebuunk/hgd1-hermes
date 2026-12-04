@@ -12,7 +12,7 @@ RUN npm run typecheck && npm run build
 
 FROM python:3.14.10-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
 LABEL org.opencontainers.image.source="https://github.com/jurrebuunk/hgd1-hermes" \
-      org.opencontainers.image.description="Read-only kanban board of the Hermes agents on hgd1"
+      org.opencontainers.image.description="Kanban board of the Hermes agents on hgd1"
 ENV PYTHONDONTWRITEBYTECODE=1 DIST=/app/dist
 COPY board.py /app/board.py
 COPY --from=web /src/dist /app/dist

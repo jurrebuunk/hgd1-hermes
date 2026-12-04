@@ -1,0 +1,34 @@
+# Kanban move token, shared by every agent (kanban-intake/README.md): moves
+# tasks between columns (status only). The board (../board/kanban-move.sops.yaml)
+# holds the same value.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-kanban-move
+type: Opaque
+stringData:
+    KANBAN_MOVE_TOKEN: ENC[AES256_GCM,data:wj6lYRMQayFpKH47hOEGFBkbxFQdl2qowJvEWNwAjdqpal9pBT6ReeZpbQ==,iv:gdcvR3hVsbzd4pk7eolSGXqhAittcAx0D/TJjc3vo48=,tag:ee3sAlBsKcVtyOgqBpe4QA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYTEhIMVpZbXk1Y1N2VVcz
+            dVM4VVRSb2ZoLytEa09INzYrU3lmWS9KOWl3CkhuS0g0Rk40V2hPUzNVeEF0RjlB
+            YVEwb1l2WlluR3VRbEZkN1hvcndJN1EKLS0tIEJabkRuVjFQV2FqUzV0YW82c0xQ
+            VVpDWWtuQlpvdityeFN6QXlzRDZldTQKmrQDUq5hEk842wQbl05cvgpBZXHTEXDc
+            94fxSjdSFjsYla/LUg1BI/XxfNVxWb8vi1qahvTBmDy19Tl2GT0H5w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA2TG1FUGwrN2ZoT0dOdHFP
+            RC9tVHhDRCs2TmVTUW8zOXJGNlBSZmJtdWdrCkxlYk5KSUZLQUw0cG9zS3ZRZkhk
+            NUNodFZUcUprSnJnQWlPbWZSNk9EdDQKLS0tIGpGOWtsRmpSdWNFZ2hOYjlOZXA0
+            SCtHY1Fhb2VxSkgyalR4UHl6Z1JWY1EKanne49WZQQvdVzhJf7GZwYJ0QDVVZrNF
+            zClcdldqOs1tYMx+e7INir/y4qCcQhBNpWbKTA3ib1/fThda/k70cQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-04T18:06:33Z"
+    mac: ENC[AES256_GCM,data:5H6zxUIP4gD2ZfAUwi7XPetmOdLd2gyNNRSDr/+xlPR8WPEz/W7KJkUOOxuCBkIiifJ6hSgaR+At4e/bXG18ltILBDjfX23spp5t+Rw3SKM27+eNYzQ6iBlAeIUgWeKFLD+4OVC3oymMg4MvIvaRBY+gd50X38DJdObuUEa+3D0=,iv:+8KVi6XKeRm4mSQqgESdYm4rxErOLIeEWqudqecklyo=,tag:FWr9dWXtQbQLl99+MXpkIQ==,type:str]
+    version: 3.13.3

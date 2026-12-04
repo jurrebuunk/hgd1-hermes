@@ -6,6 +6,7 @@ operations, with their own tokens, and calls 9119 on loopback with the managemen
 token, which stays in the pod. See README.md.
 
   POST /tasks       create a task (allowed fields only)       intake token
+  PATCH /tasks/<id> move a task: {"status": ...} only         move token
   GET  /tasks/<id>  read a task                               intake or read token
   GET  /board       the whole active board, read only         intake or read token
   GET  /healthz     liveness, no auth
@@ -22,6 +23,7 @@ UPSTREAM_PORT = int(os.environ.get("UPSTREAM_PORT", "9119"))
 UPSTREAM_TOKEN = os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN", "")
 TOKEN = os.environ.get("KANBAN_INTAKE_TOKEN", "")
 READ_TOKEN = os.environ.get("KANBAN_READ_TOKEN", "")
+MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
 DEFAULT_ASSIGNEE = os.environ.get("KANBAN_DEFAULT_ASSIGNEE", "")
 PREFIX = "/api/plugins/kanban"
 MAX_BODY = 256 * 1024
@@ -29,6 +31,9 @@ FIELDS = {
     "title", "body", "assignee", "tenant", "priority", "triage",
     "idempotency_key", "max_runtime_seconds", "skills",
 }
+# Statuses a task may be moved to. Not running (only the dispatcher claims)
+# or scheduled (needs a time).
+MOVE_TO = {"triage", "todo", "ready", "review", "blocked", "done", "archived"}
 TASK_PATH = re.compile(r"^/tasks/([A-Za-z0-9_.:-]{1,128})$")
 
 
@@ -101,16 +106,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self.authorized(TOKEN):
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if length <= 0 or length > MAX_BODY:
-            self.reply(400, {"error": f"body must be 1..{MAX_BODY} bytes of JSON"})
+        body = self.read_json()
+        if body is None:
             return
-        try:
-            body = json.loads(self.rfile.read(length))
-        except ValueError:
-            self.reply(400, {"error": "invalid JSON"})
-            return
-        if not isinstance(body, dict) or not isinstance(body.get("title"), str) or not body["title"].strip():
+        if not isinstance(body.get("title"), str) or not body["title"].strip():
             self.reply(400, {"error": "title is required"})
             return
         unknown = sorted(set(body) - FIELDS)
@@ -121,14 +120,45 @@ class Handler(BaseHTTPRequestHandler):
             body["assignee"] = DEFAULT_ASSIGNEE
         self.upstream("POST", "/tasks", body)
 
+    def read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_BODY:
+            self.reply(400, {"error": f"body must be 1..{MAX_BODY} bytes of JSON"})
+            return None
+        try:
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            self.reply(400, {"error": "invalid JSON"})
+            return None
+        if not isinstance(body, dict):
+            self.reply(400, {"error": "body must be a JSON object"})
+            return None
+        return body
+
+    def do_PATCH(self):
+        match = TASK_PATH.match(self.path)
+        if not match:
+            self.reply(404, {"error": "not found"})
+            return
+        if not self.authorized(MOVE_TOKEN):
+            return
+        body = self.read_json()
+        if body is None:
+            return
+        if set(body) != {"status"} or body["status"] not in MOVE_TO:
+            self.reply(400, {"error": f"only {{\"status\": one of {', '.join(sorted(MOVE_TO))}}}"})
+            return
+        self.upstream("PATCH", f"/tasks/{match.group(1)}", {"status": body["status"]})
+
     def do_PUT(self):
         self.reply(405, {"error": "method not allowed"})
 
-    do_PATCH = do_DELETE = do_PUT
+    do_DELETE = do_PUT
 
 
 if __name__ == "__main__":
     print(f"kanban intake on :{LISTEN} -> 127.0.0.1:{UPSTREAM_PORT}{PREFIX}"
           f"{'' if TOKEN else ' (no KANBAN_INTAKE_TOKEN: refusing creates)'}"
-          f"{'' if TOKEN or READ_TOKEN else ' (no tokens: refusing requests)'}", flush=True)
+          f"{'' if MOVE_TOKEN else ' (no KANBAN_MOVE_TOKEN: refusing moves)'}"
+          f"{'' if TOKEN or READ_TOKEN or MOVE_TOKEN else ' (no tokens: refusing requests)'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", LISTEN), Handler).serve_forever()

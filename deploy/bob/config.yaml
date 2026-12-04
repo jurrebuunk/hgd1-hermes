@@ -34,6 +34,9 @@ curator:
 # The board's embedded dispatcher picks up ready tasks every minute, one at a time.
 kanban:
   max_in_progress: 1
+  # Triage waits for Jurre: he moves cards to ready on the board. On (the
+  # default), the gateway rewrites triage cards with an LLM and promotes them.
+  auto_decompose: false
 
 gateway:
   # One agent/home per deployment. Do not serve sibling profiles implicitly.

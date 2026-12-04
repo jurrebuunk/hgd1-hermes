@@ -279,3 +279,38 @@ body {
     display: none;
   }
 }
+
+/* Moving cards: columns that take the dragged card, the one under it, and a
+   card waiting for its agent's board to confirm the move. */
+.board-card[draggable="true"] {
+  cursor: grab;
+}
+
+.board-card-moving {
+  opacity: 0.6;
+}
+
+.board-column {
+  transition: border-color var(--fw-motion-fast) var(--fw-easing), background var(--fw-motion-fast) var(--fw-easing);
+}
+
+.board-column-droppable {
+  border-style: dashed;
+  border-color: var(--fw-border-strong);
+}
+
+.board-column-over {
+  border-style: solid;
+  border-color: var(--fw-accent);
+  background: var(--fw-surface-2);
+}
+
+.board-move {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.board-move > :first-child {
+  flex: 1;
+}

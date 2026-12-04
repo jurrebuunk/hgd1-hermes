@@ -4,6 +4,7 @@ namespace: hermes-board
 resources:
   - namespace.yaml
   - secrets.sops.yaml
+  - kanban-move.sops.yaml
   - deployment.yaml
   - service.yaml
   - ingress.yaml

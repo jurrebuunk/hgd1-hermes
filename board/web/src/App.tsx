@@ -13,6 +13,7 @@ import {
   Icon,
   Progress,
   SegmentedControl,
+  Select,
   TopNav,
   type BadgeTone,
 } from "@flatwork-ui/react";
@@ -41,6 +42,9 @@ type Board = { agents: Agent[]; columns: string[]; tasks: Task[] };
 type User = { name: string; username: string; email: string; picture: string };
 
 const REFRESH_MS = 15000;
+// Columns a card can be moved to (board.py and the intake allow the same).
+// Not running (only an agent's dispatcher claims) or scheduled (needs a time).
+const MOVABLE = new Set(["triage", "todo", "ready", "review", "blocked", "done"]);
 const modeKey = "board.mode";
 
 // Hermes's columns; anything new still shows, with a neutral dot.
@@ -130,11 +134,32 @@ function AgentAvatar({ agent, index, size }: { agent: string; index: number; siz
   );
 }
 
-function TaskCard({ task, agentIndex, onOpen }: { task: Task; agentIndex: number; onOpen: () => void }) {
+function TaskCard({
+  task,
+  agentIndex,
+  onOpen,
+  onDrag,
+  moving,
+}: {
+  task: Task;
+  agentIndex: number;
+  onOpen: () => void;
+  onDrag: (task: Task | null) => void;
+  moving: boolean;
+}) {
   const p = task.priority ?? 0;
   const note = task.status === "blocked" ? task.latest_summary : null;
   return (
-    <Card className="board-card">
+    <Card
+      className={moving ? "board-card board-card-moving" : "board-card"}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", `${task.agent}/${task.id}`);
+        onDrag(task);
+      }}
+      onDragEnd={() => onDrag(null)}
+    >
       <div className="board-card-top">
         <span className="fw-t-mono fw-t-muted board-small">{task.id}</span>
         {p > 0 && <Badge tone={priorityTone(p)}>P{p}</Badge>}
@@ -178,7 +203,22 @@ function TaskCard({ task, agentIndex, onOpen }: { task: Task; agentIndex: number
   );
 }
 
-function TaskDialog({ task, agentIndex, onClose }: { task: Task | null; agentIndex: number; onClose: () => void }) {
+function TaskDialog({
+  task,
+  agentIndex,
+  columns,
+  onMove,
+  onClose,
+}: {
+  task: Task | null;
+  agentIndex: number;
+  columns: string[];
+  onMove: (task: Task, status: string) => void;
+  onClose: () => void;
+}) {
+  const targets = task ? columns.filter((c) => MOVABLE.has(c) && c !== task.status) : [];
+  const [target, setTarget] = useState("");
+  useEffect(() => setTarget(""), [task?.agent, task?.id]);
   const items = task
     ? [
         { term: "Status", value: columnName(task.status) },
@@ -208,6 +248,28 @@ function TaskDialog({ task, agentIndex, onClose }: { task: Task | null; agentInd
       {task && (
         <div className="board-detail">
           <DescriptionList items={items} />
+          {targets.length > 0 && (
+            <div className="board-move">
+              <Select aria-label="Move to column" value={target} onChange={(e) => setTarget(e.target.value)}>
+                <option value="">Move to…</option>
+                {targets.map((c) => (
+                  <option key={c} value={c}>
+                    {columnName(c)}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                variant="secondary"
+                disabled={!target}
+                onClick={() => {
+                  onMove(task!, target);
+                  onClose();
+                }}
+              >
+                Move
+              </Button>
+            </div>
+          )}
           {task.body && (
             <section>
               <h3 className="fw-t-label">Description</h3>
@@ -234,6 +296,10 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState<Task | null>(null);
+  const [dragging, setDragging] = useState<Task | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Set<string>>(new Set());
+  const [moveError, setMoveError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -264,6 +330,48 @@ export function App() {
       .then(setUser)
       .catch(() => setUser(null));
   }, []);
+
+  // Move a card: shown in its new column right away, then the agent's board
+  // decides; a refusal (e.g. a parent that isn't done) puts it back.
+  const moveTask = useCallback(
+    async (task: Task, status: string) => {
+      if (task.status === status || !MOVABLE.has(status)) return;
+      const key = `${task.agent}/${task.id}`;
+      setMoveError(null);
+      setMoving((m) => new Set(m).add(key));
+      setBoard((b) =>
+        b ? { ...b, tasks: b.tasks.map((t) => (t.agent === task.agent && t.id === task.id ? { ...t, status } : t)) } : b,
+      );
+      try {
+        const r = await fetch(`api/tasks/${encodeURIComponent(task.agent)}/${encodeURIComponent(task.id)}/status`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        if (r.redirected || r.status === 401) {
+          location.reload();
+          return;
+        }
+        if (!r.ok) {
+          const body = await r.json().catch(() => ({}));
+          throw new Error(body.error || `HTTP ${r.status}`);
+        }
+      } catch (e) {
+        setMoveError(
+          `${task.title || task.id} (${task.agent}) can't move to ${columnName(status)}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      } finally {
+        setMoving((m) => {
+          const next = new Set(m);
+          next.delete(key);
+          return next;
+        });
+        refresh();
+      }
+    },
+    [refresh],
+  );
 
   const agentIndex = useMemo(() => {
     const m = new Map<string, number>();
@@ -321,7 +429,7 @@ export function App() {
             <h1 className="fw-t-title">Queue</h1>
             <p className="fw-t-caption">
               Everything queued by {agents.length === 2 ? "both agents" : "all agents"} · sorted by priority, then
-              oldest first
+              oldest first · drag a card to another column to move it
             </p>
           </div>
           {agents.length > 0 && (
@@ -345,6 +453,11 @@ export function App() {
             {error}. Retrying every {REFRESH_MS / 1000} seconds.
           </Alert>
         )}
+        {moveError && (
+          <Alert tone="error" title="Move refused" onDismiss={() => setMoveError(null)}>
+            {moveError}
+          </Alert>
+        )}
         {down.length > 0 && (
           <Alert tone="warning" title={`${down.map((a) => a.name).join(", ")} unreachable`}>
             {down.map((a) => `${a.name}: ${a.error}`).join(" · ")}
@@ -358,8 +471,32 @@ export function App() {
                 status,
                 visible.filter((t) => t.status === status),
               );
+              const droppable = dragging !== null && MOVABLE.has(status) && dragging.status !== status;
               return (
-                <section key={status} className="board-column" aria-labelledby={`col-${status}`}>
+                <section
+                  key={status}
+                  className={[
+                    "board-column",
+                    droppable ? "board-column-droppable" : "",
+                    droppable && over === status ? "board-column-over" : "",
+                  ].join(" ")}
+                  aria-labelledby={`col-${status}`}
+                  onDragOver={(e) => {
+                    if (!droppable) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (over !== status) setOver(status);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setOver(null);
+                    if (droppable && dragging) moveTask(dragging, status);
+                    setDragging(null);
+                  }}
+                >
                   <div className="board-column-head">
                     <span className="board-dot" style={{ background: DOTS[status] ?? "var(--fw-muted)" }} />
                     <h2 id={`col-${status}`} className="fw-t-label board-column-name">
@@ -376,6 +513,8 @@ export function App() {
                         task={t}
                         agentIndex={agentIndex.get(t.agent) ?? 0}
                         onOpen={() => setOpen(t)}
+                        onDrag={setDragging}
+                        moving={moving.has(`${t.agent}/${t.id}`)}
                       />
                     ))
                   )}
@@ -389,7 +528,13 @@ export function App() {
         </div>
       </main>
 
-      <TaskDialog task={open} agentIndex={open ? (agentIndex.get(open.agent) ?? 0) : 0} onClose={() => setOpen(null)} />
+      <TaskDialog
+        task={open}
+        agentIndex={open ? (agentIndex.get(open.agent) ?? 0) : 0}
+        columns={board?.columns ?? []}
+        onMove={moveTask}
+        onClose={() => setOpen(null)}
+      />
     </FlatworkRoot>
   );
 }
