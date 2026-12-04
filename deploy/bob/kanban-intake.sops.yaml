@@ -1,0 +1,34 @@
+# Token for the kanban intake sidecar (../shared/kanban-intake/README.md).
+# Callers (Brainstem) hold a copy in their own namespace.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-kanban-intake
+    namespace: hermes-bob
+type: Opaque
+stringData:
+    KANBAN_INTAKE_TOKEN: ENC[AES256_GCM,data:9CyX2n3Fdm/Q2sGa3B5yfGOifs2OB4DnhmR4d+PXiSM81zAOEpAg0FwvYQ==,iv:+DfbL2Yw6LEHj9a/U6AJsAFE3LZp5OroqqEl4wWCT5Y=,tag:KVkTiUzf2AFaKwzKNiXSaw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBja0tmU0ZnVnlEYWtaaUJI
+            cytRVzMwNVV2SHpwZ3VxQkRLbWg3c1pWaUI4ClhEK2NYQ3lkNDdJZzI3QzYyQUhZ
+            UWt5MUlQOWVpTVhnSjAzOG0wWURRMWcKLS0tIHFnWWRCZ1c4dVhhWmtEZG1sYmw4
+            L3M5ZTN4dVdxS3JSQld6UXJmYnQrbDgKGyEPNv0WwlUTZjZaFrac12vHQWqZ2exm
+            //OZgA/Te0/MfsfTNhBUfs2XRjfBdJGEBSZ4PgHR+gcW1RJzU8OPKg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAvcmxTelhScjl3dXlHam5i
+            RnMvdTkyWFdwMVdNWUJRRHhoU3lMd1p5R1ZFCktSbWlYQ3FzUWFpaytXTmVLbGh6
+            WE1PU1NKTkwrOG9wY3RObThRRGNmVVkKLS0tIGE4cW1laDAydDJxeG9OWmJQYTRt
+            ZVlDSHIwUkU1T3BxUUFaTEM1RnJUZmsK0uKca/kms63pEub0UGCQOMXmK+/QLxNG
+            d/OYH1Cs6d367cpOzGqvCD6OTQQ1ber/x0RRsfA0FyBu93iPfDm4OA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-04T14:42:19Z"
+    mac: ENC[AES256_GCM,data:Y0GKAVB7zrA7s62PxlgCkX3TDnQbepg6qwJEMjxyixbtbxlfEXkN76Lq5aHXFr81/hGuz4U7lfOzcz31p+x3T2LfUo5jbYc3BDHQ7ogulmLQQuohi3R5iqsZeGDnKrSzbymLT8PEU5I/gScLzy1XMaAB6U7YSSDNokLBKspoe0E=,iv:PgOEuo2Lw/JpqNc42tj0bQfuT9eljeIepvdx2RA71i0=,tag:H8EKkHZOx693gok0xbTIcA==,type:str]
+    version: 3.13.3
