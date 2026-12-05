@@ -7,6 +7,12 @@ model:
   default: subscriptions/claude-opus-5-5
   api_mode: chat_completions
 
+# Unset, Opus thought ~6k tokens before every step (even a grep): 85-165 s per
+# model call. Medium keeps the depth for code; a hard task can still ask for
+# more with its own reasoning_effort on the board.
+agent:
+  reasoning_effort: medium
+
 terminal:
   backend: local
   cwd: /opt/data
