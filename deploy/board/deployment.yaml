@@ -44,7 +44,7 @@ spec:
         # The page (board/web) and every agent's board through its kanban
         # intake (read-only token; moves with the move token). Built from board/ by board-image.yml.
         - name: board
-          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.4.0@sha256:8c341ab221c3caf684f7b35d836d79a95f9123f4b84f7ccf49f4dff1786f808b
+          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.5.0@sha256:ab6f2a1d43e71aa2d95d8f23db55e3b57ae46fb0617da469decefe9c9fba97a0
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
