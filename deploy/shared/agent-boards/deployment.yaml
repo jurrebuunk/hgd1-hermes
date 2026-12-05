@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes
+spec:
+  template:
+    metadata:
+      labels:
+        # Admitted to every agent's kanban intake (../ingress-policy.yaml).
+        hermes.buunk.org/board-manager: "true"
+    spec:
+      containers:
+        - name: hermes
+          env:
+            - name: KANBAN_PEER_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-kanban-peer, key: KANBAN_PEER_TOKEN, optional: true }
+          volumeMounts:
+            # On PATH (../deployment.yaml).
+            - { name: agent-board-command, mountPath: /opt/hermes-tools, readOnly: true }
+            # Skill category "boards" next to the shared "hgd1".
+            - { name: agent-boards-skill, mountPath: /opt/data/skills/boards, readOnly: true }
+      volumes:
+        - name: agent-board-command
+          configMap:
+            name: agent-boards
+            defaultMode: 0555
+            items:
+              - { key: agent-board, path: agent-board }
+        - name: agent-boards-skill
+          configMap:
+            name: agent-boards
+            items:
+              - { key: skill, path: agent-boards/SKILL.md }

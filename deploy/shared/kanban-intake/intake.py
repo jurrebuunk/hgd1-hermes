@@ -5,11 +5,14 @@ the management token, which apps must never get. This sidecar exposes just these
 operations, with their own tokens, and calls 9119 on loopback with the management
 token, which stays in the pod. See README.md.
 
-  POST /tasks       create a task (allowed fields only)       intake token
-  PATCH /tasks/<id> move a task: {"status": ...} only         move token
-  GET  /tasks/<id>  read a task                               intake or read token
-  GET  /board       the whole active board, read only         intake or read token
+  POST /tasks       create a task (allowed fields only)       intake or peer token
+  PATCH /tasks/<id> move a task: {"status": ...} only         move or peer token
+  GET  /tasks/<id>  read a task                               intake, read or peer token
+  GET  /board       the whole active board, read only         intake, read or peer token
   GET  /healthz     liveness, no auth
+
+The peer token is shared by the agents, so they can put work on each
+other's boards and move it (the agent-board command).
 """
 import hmac
 import http.client
@@ -24,6 +27,7 @@ UPSTREAM_TOKEN = os.environ.get("HERMES_DASHBOARD_SESSION_TOKEN", "")
 TOKEN = os.environ.get("KANBAN_INTAKE_TOKEN", "")
 READ_TOKEN = os.environ.get("KANBAN_READ_TOKEN", "")
 MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
+PEER_TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 DEFAULT_ASSIGNEE = os.environ.get("KANBAN_DEFAULT_ASSIGNEE", "")
 PREFIX = "/api/plugins/kanban"
 MAX_BODY = 256 * 1024
@@ -90,21 +94,21 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"ok": True})
             return
         if self.path == "/board":
-            if self.authorized(TOKEN, READ_TOKEN):
+            if self.authorized(TOKEN, READ_TOKEN, PEER_TOKEN):
                 self.upstream("GET", "/board")
             return
         match = TASK_PATH.match(self.path)
         if not match:
             self.reply(404, {"error": "not found"})
             return
-        if self.authorized(TOKEN, READ_TOKEN):
+        if self.authorized(TOKEN, READ_TOKEN, PEER_TOKEN):
             self.upstream("GET", f"/tasks/{match.group(1)}")
 
     def do_POST(self):
         if self.path != "/tasks":
             self.reply(404, {"error": "not found"})
             return
-        if not self.authorized(TOKEN):
+        if not self.authorized(TOKEN, PEER_TOKEN):
             return
         body = self.read_json()
         if body is None:
@@ -140,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         if not match:
             self.reply(404, {"error": "not found"})
             return
-        if not self.authorized(MOVE_TOKEN):
+        if not self.authorized(MOVE_TOKEN, PEER_TOKEN):
             return
         body = self.read_json()
         if body is None:
@@ -160,5 +164,6 @@ if __name__ == "__main__":
     print(f"kanban intake on :{LISTEN} -> 127.0.0.1:{UPSTREAM_PORT}{PREFIX}"
           f"{'' if TOKEN else ' (no KANBAN_INTAKE_TOKEN: refusing creates)'}"
           f"{'' if MOVE_TOKEN else ' (no KANBAN_MOVE_TOKEN: refusing moves)'}"
-          f"{'' if TOKEN or READ_TOKEN or MOVE_TOKEN else ' (no tokens: refusing requests)'}", flush=True)
+          f"{'' if PEER_TOKEN else ' (no KANBAN_PEER_TOKEN: no other agents)'}"
+          f"{'' if TOKEN or READ_TOKEN or MOVE_TOKEN or PEER_TOKEN else ' (no tokens: refusing requests)'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", LISTEN), Handler).serve_forever()

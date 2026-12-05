@@ -1,0 +1,34 @@
+# Kanban peer token, shared by every agent (kanban-intake/README.md): agents
+# read, add and move tasks on each other's boards with agent-board
+# (../agent-board). No other app holds it.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: hermes-kanban-peer
+type: Opaque
+stringData:
+    KANBAN_PEER_TOKEN: ENC[AES256_GCM,data:a2A8H+dJ9uCVm+a2rYpYU7SmNtTXrMVliRDE7/QAhSDnJWvx6Rxz4BBzVQ==,iv:xsH+s1sTwYVEpZvArUioyYA4MKZPkqow7QXeqt+i/Ag=,tag:DkxWcjoomjNw3QwUNMxvKw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWNnRHSXB1VjdaZG1vaWpi
+            dEdMbE1BNmo2aDAzS0p5SnNEcklZOGI5VlJZCkFMcFdERGxFWHdVNllXVk5GOXYx
+            LytwR2RSOXgzZW56Qy8wTC9IK3ZUdmsKLS0tIDVORklrSnlkdVh4aG9OckhrOW1P
+            R2trSHdlQnJQTVdNaUcvQ1VTenNMclUKXWbpbwQOGObT32/WzvH2DlKFAAAV7Pde
+            fiNtcuRZsLZrtDRB2XqvauE5bHLIXBlG/atCMkj0u5Q+fPwuxk1ugg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHaXZsNHJFeUthWGUzVlNl
+            V2R3dkUyRTdlWFFtay9FdFdzZGlzWTJyQ25RClBkbGpwS1Jlb2ZVR0d5WGhMK2ZF
+            aFJ0RjZ6NXJ0d1RIT1JITUY1bC9BV3MKLS0tIDN2bHV2eHN2K0J3eXBhdE41WVNm
+            T1ArdndOTzlKcjgwMDI3SWV0YjVhdlUKzpMQ7jn7DVSXl9FxmNJaRi2y9Ho50vua
+            vsUtPEQnt/fy7j6rEtkFAEqNvmCpneLUfosU+s76000RFs6E8RqYUA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-05T00:03:28Z"
+    mac: ENC[AES256_GCM,data:2NktaOjIl9m1cOAhOsuDGTMC7XBn29Syn48+pC6jvVfJefElKTzQCWMsrLgu+dOeub2PRLAB287494n+XnUL5FWYvDpVIKArcEeohUQG3211VdbZm1ZrZcpQMeQemxSF2kzRRQII75HwBj/oj2NdnZl4Iy5IGw5aNFF2ff8p1+8=,iv:v3H9BnwVcAfF2W9sp6kjEa0Nh60cSo6yHoXzUEmfLBA=,tag:428WBS7KsrcbF+v74ypHlw==,type:str]
+    version: 3.13.3

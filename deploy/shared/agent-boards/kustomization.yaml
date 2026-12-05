@@ -1,0 +1,14 @@
+# Lets an agent manage every agent's kanban board: the agent-board command,
+# the agent-boards skill, the shared peer token and the network to reach the
+# other agents' kanban intake (8650). Only for agents that oversee (bitch).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - egress-policy.yaml
+patches:
+  - path: deployment.yaml
+configMapGenerator:
+  - name: agent-boards
+    files:
+      - agent-board=agent-board.py
+      - skill=SKILL.md

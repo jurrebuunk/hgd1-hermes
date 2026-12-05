@@ -178,9 +178,10 @@ spec:
             - { name: A2A_HOST, value: "0.0.0.0" }
             - { name: A2A_PUBLIC_URL, value: "http://hermes.$(POD_NAMESPACE).svc.cluster.local:9900" }
             - { name: A2A_TRUSTED_PEERS, value: jurre }
-            # Nix: GC-guarded wrappers first, then the real tools.
+            # Nix: GC-guarded wrappers first, then the real tools. /opt/hermes-tools
+            # holds extra commands where a component mounts them (agent-boards).
             - name: PATH
-              value: /opt/nix-wrappers:/nix/var/nix/profiles/default/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              value: /opt/nix-wrappers:/opt/hermes-tools:/nix/var/nix/profiles/default/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             - { name: NIX_STORE_BUDGET_MB, value: "5120" }
             - { name: NIX_SSL_CERT_FILE, value: /nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt }
             - { name: NIX_PATH, value: "nixpkgs=flake:nixpkgs" }

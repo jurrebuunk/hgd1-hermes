@@ -7,6 +7,7 @@ resources:
   - s3-credentials.sops.yaml
   - kanban-read.sops.yaml        # read-only kanban token, the board has a copy
   - kanban-move.sops.yaml        # moves cards between columns, the board has a copy
+  - kanban-peer.sops.yaml        # every intake accepts it; only agents with the agent-boards component hold it
 components:
   - ../../components/egress/default
   - ../../components/egress/s3   # state backups to s3.lan.buunk.org

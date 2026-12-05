@@ -7,6 +7,7 @@ resources:
   - kanban-intake.sops.yaml
 components:
   - ../shared
+  - ../shared/agent-boards   # manages every agent's kanban board
 configMapGenerator:
   - name: hermes-config
     files: [config.yaml, SOUL.md]
