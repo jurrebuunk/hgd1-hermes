@@ -7,7 +7,7 @@ author: hgd1-hermes
 
 # Agent boards
 
-Every agent has its own kanban board; its dispatcher works through the `ready` column one task at a time. Your `kanban` tool only reaches your own board. For any agent's board, including another agent's, use the `agent-board` command in the terminal:
+Every agent has its own kanban board; its dispatcher works through the `ready` column one task at a time. You manage all of them: your `kanban` tool only reaches your own board, so for any agent's board, including another agent's, use the `agent-board` command in the terminal:
 
 ```sh
 agent-board agents                       # who has a board, and how busy it is

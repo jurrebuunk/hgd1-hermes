@@ -1,0 +1,15 @@
+# The other agents' kanban intake, nothing else of theirs. Egress grants add
+# up across policies, so this only widens the platform's egress-default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hermes-agent-boards
+spec:
+  podSelector: { matchLabels: { app: hermes } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { app.kubernetes.io/part-of: hermes }
+          podSelector: { matchLabels: { app: hermes } }
+      ports: [{ protocol: TCP, port: 8650 }]

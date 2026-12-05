@@ -19,12 +19,6 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: bifrost }
           podSelector: { matchLabels: { app: bifrost } }
       ports: [{ protocol: TCP, port: 8081 }]
-    # Other agents' kanban intake (agent-board), nothing else of theirs.
-    - to:
-        - namespaceSelector:
-            matchLabels: { app.kubernetes.io/part-of: hermes }
-          podSelector: { matchLabels: { app: hermes } }
-      ports: [{ protocol: TCP, port: 8650 }]
     # The internet, not the site or other private addresses (as the platform's
     # default), and no other cluster workloads besides Bifrost.
     - to:

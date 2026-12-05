@@ -19,12 +19,13 @@ spec:
         - { protocol: TCP, port: 8642 }
         - { protocol: TCP, port: 9900 }
         - { protocol: TCP, port: 8650 }
-    # Other agents, to each other's kanban intake only (agent-board).
+    # Agents that manage the boards (component ../agent-boards), to the
+    # kanban intake only.
     - from:
         - namespaceSelector:
             matchLabels: { app.kubernetes.io/part-of: hermes }
           podSelector:
-            matchLabels: { app: hermes }
+            matchLabels: { app: hermes, hermes.buunk.org/board-manager: "true" }
       ports:
         - { protocol: TCP, port: 8650 }
     # The kanban board (../board) reads every agent's board, nothing else.

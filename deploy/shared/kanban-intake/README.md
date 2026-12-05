@@ -49,9 +49,10 @@ value. It can only change a task's status, not running (the dispatcher claims)
 or scheduled.
 
 **Peer token:** one for all agents, Secret `hermes-kanban-peer` from
-`../kanban-peer.sops.yaml`, in both the sidecar and the Hermes container. The
-agents use it to read, add and move tasks on each other's boards (and their
-own) with the `agent-board` command (`../agent-board`, skill
-`../skills/agent-boards`). It allows the same operations as the intake, read
-and move tokens together, nothing more. The ingress policy admits other agent
-pods to 8650 only, and their egress policy allows 8650 of other agents only.
+`../kanban-peer.sops.yaml`. Every intake accepts it, but only agents with the
+`../agent-boards` component (bitch) have it in their Hermes container: they
+read, add and move tasks on every agent's board with the `agent-board`
+command. It allows the same operations as the intake, read and move tokens
+together, nothing more. The ingress policy admits only those agents' pods
+(label `hermes.buunk.org/board-manager`) to 8650, and only they may reach 8650
+of other agents.

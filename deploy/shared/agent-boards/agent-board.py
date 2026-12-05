@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agent-board: the agents' kanban boards, yours and the others'.
+"""agent-board: every agent's kanban board (component deploy/shared/agent-boards).
 
 Talks to each agent's kanban intake (port 8650) with the shared peer token
 (KANBAN_PEER_TOKEN). It can read boards, add tasks and move them between
