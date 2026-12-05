@@ -35,6 +35,12 @@ patches:
                   - { name: GIT_CONFIG_COUNT, value: "1" }
                   - { name: GIT_CONFIG_KEY_0, value: url.git@github.com:.insteadOf }
                   - { name: GIT_CONFIG_VALUE_0, value: https://github.com/ }
+                # Bob builds and tests repos (npm, Vite, test suites): 2Gi got
+                # OOMKilled on brainstem. The workers have 4Gi, so the request
+                # reserves room on one before he lands there.
+                resources:
+                  requests: { memory: 2Gi }
+                  limits: { memory: 3Gi }
                 volumeMounts:
                   - { name: git-ssh, mountPath: /etc/git-ssh, readOnly: true }
             volumes:
