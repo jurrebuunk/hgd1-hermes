@@ -178,9 +178,14 @@ spec:
             - { name: A2A_HOST, value: "0.0.0.0" }
             - { name: A2A_PUBLIC_URL, value: "http://hermes.$(POD_NAMESPACE).svc.cluster.local:9900" }
             - { name: A2A_TRUSTED_PEERS, value: jurre }
+            # agent-board (../agent-board): the agents' kanban boards, through
+            # their intakes on 8650. Without the Secret the command is refused.
+            - name: KANBAN_PEER_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-kanban-peer, key: KANBAN_PEER_TOKEN, optional: true }
             # Nix: GC-guarded wrappers first, then the real tools.
             - name: PATH
-              value: /opt/nix-wrappers:/nix/var/nix/profiles/default/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              value: /opt/nix-wrappers:/opt/hermes-tools:/nix/var/nix/profiles/default/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             - { name: NIX_STORE_BUDGET_MB, value: "5120" }
             - { name: NIX_SSL_CERT_FILE, value: /nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt }
             - { name: NIX_PATH, value: "nixpkgs=flake:nixpkgs" }
@@ -227,6 +232,7 @@ spec:
             # dir (Hermes reads skills.external_dirs only from its mutable home config).
             - { name: skills, mountPath: /opt/data/skills/hgd1, readOnly: true }
             - { name: nix-wrappers, mountPath: /opt/nix-wrappers, readOnly: true }
+            - { name: hermes-tools, mountPath: /opt/hermes-tools, readOnly: true }
       volumes:
         # A cache of S3 (restore + backup above), per the platform's state rules:
         # no local-path PVC. At most ~10 minutes are lost if the node dies.
@@ -246,6 +252,7 @@ spec:
             name: hermes-skills
             items:
               - { key: issue-management, path: issue-management/SKILL.md }
+              - { key: agent-boards, path: agent-boards/SKILL.md }
         - name: nix-wrappers
           configMap:
             name: nix-wrappers
@@ -255,5 +262,11 @@ spec:
               - { key: wrapper, path: nix-shell }
               - { key: wrapper, path: nix-build }
               - { key: wrapper, path: nix-env }
+        - name: hermes-tools
+          configMap:
+            name: hermes-tools
+            defaultMode: 0555
+            items:
+              - { key: agent-board, path: agent-board }
         - name: config
           configMap: { name: hermes-config }

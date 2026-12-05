@@ -34,6 +34,11 @@ spec:
             - name: KANBAN_MOVE_TOKEN
               valueFrom:
                 secretKeyRef: { name: hermes-kanban-move, key: KANBAN_MOVE_TOKEN, optional: true }
+            # Shared by all agents (../kanban-peer.sops.yaml): agents add and move
+            # tasks on each other's boards (agent-board).
+            - name: KANBAN_PEER_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hermes-kanban-peer, key: KANBAN_PEER_TOKEN, optional: true }
           startupProbe:
             tcpSocket: { port: 8650 }
             periodSeconds: 2

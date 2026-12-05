@@ -1,10 +1,10 @@
 # Administrator-managed scope: mounted read-only at /etc/hermes/config.yaml.
 # These leaves take precedence over mutable home config and client-side changes.
-# Bifrost provider 'subscriptions' (CLIProxyAPI): ChatGPT subscription model.
+# Bifrost provider 'subscriptions' (CLIProxyAPI): Claude subscription model.
 model:
   provider: custom
   base_url: http://api.bifrost.svc.cluster.local/v1
-  default: subscriptions/gpt-6.2-astra
+  default: subscriptions/claude-opus-5-5
   api_mode: chat_completions
 
 terminal:

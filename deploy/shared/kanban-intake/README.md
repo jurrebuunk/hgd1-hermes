@@ -35,7 +35,7 @@ Without it the sidecar runs but refuses creates (503).
 value. It can only read (`GET /board`, `GET /tasks/<id>`), and only the board's
 pod is admitted with it by the ingress policy.
 
-Callers authenticate with `Authorization: Bearer <KANBAN_INTAKE_TOKEN>`:
+Apps authenticate with `Authorization: Bearer <KANBAN_INTAKE_TOKEN>`:
 
 ```sh
 curl -X POST http://hermes.hermes-bitch.svc.cluster.local:8650/tasks \
@@ -47,3 +47,11 @@ curl -X POST http://hermes.hermes-bitch.svc.cluster.local:8650/tasks \
 `../kanban-move.sops.yaml`; `deploy/board/kanban-move.sops.yaml` holds the same
 value. It can only change a task's status, not running (the dispatcher claims)
 or scheduled.
+
+**Peer token:** one for all agents, Secret `hermes-kanban-peer` from
+`../kanban-peer.sops.yaml`, in both the sidecar and the Hermes container. The
+agents use it to read, add and move tasks on each other's boards (and their
+own) with the `agent-board` command (`../agent-board`, skill
+`../skills/agent-boards`). It allows the same operations as the intake, read
+and move tokens together, nothing more. The ingress policy admits other agent
+pods to 8650 only, and their egress policy allows 8650 of other agents only.

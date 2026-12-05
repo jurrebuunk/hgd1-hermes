@@ -7,6 +7,7 @@ resources:
   - s3-credentials.sops.yaml
   - kanban-read.sops.yaml        # read-only kanban token, the board has a copy
   - kanban-move.sops.yaml        # moves cards between columns, the board has a copy
+  - kanban-peer.sops.yaml        # agents add and move cards on each other's boards
 components:
   - ../../components/egress/default
   - ../../components/egress/s3   # state backups to s3.lan.buunk.org
@@ -25,3 +26,8 @@ configMapGenerator:
   - name: hermes-skills
     files:
       - issue-management=skills/issue-management/SKILL.md
+      - agent-boards=skills/agent-boards/SKILL.md
+  # Commands on every agent's PATH (/opt/hermes-tools).
+  - name: hermes-tools
+    files:
+      - agent-board=agent-board/agent-board.py
