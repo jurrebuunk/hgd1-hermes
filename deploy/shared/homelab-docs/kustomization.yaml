@@ -1,0 +1,11 @@
+# The homelab skill: links to the three hgd1 docs sites (nix-hgd1-cluster,
+# hgd1-k8s, hgd1-network), fetched live so the agent reads the current docs.
+# Regenerate the page list with scripts/homelab-skill.py when pages change.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: deployment.yaml
+configMapGenerator:
+  - name: homelab-docs
+    files:
+      - skill=SKILL.md

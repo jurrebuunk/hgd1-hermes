@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes
+spec:
+  template:
+    spec:
+      containers:
+        - name: hermes
+          volumeMounts:
+            # Skill category "homelab" next to the shared "hgd1".
+            - { name: homelab-skill, mountPath: /opt/data/skills/homelab, readOnly: true }
+      volumes:
+        - name: homelab-skill
+          configMap:
+            name: homelab-docs
+            items:
+              - { key: skill, path: homelab/SKILL.md }
