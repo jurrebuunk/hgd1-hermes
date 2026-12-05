@@ -156,10 +156,20 @@ spec:
           image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
           # Keep the image's /init. Its own s6 supervises the gateway;
           # the foreground serve process is the headless native-client backend.
+          # Before the gateway's dispatcher starts: one pod per agent, so a task
+          # still "running" was claimed by a previous pod whose worker is gone.
+          # Its lock names that pod, so Hermes never sees it as stale and the
+          # slot (kanban.max_in_progress) stays taken. Reclaim it: back to ready.
           args:
             - sh
             - -ec
-            - hermes gateway start; exec hermes serve --host 0.0.0.0 --port 9119
+            - |
+              hermes kanban list --status running --json 2>/dev/null \
+                | python3 -c 'import json, sys; t = sys.stdin.read(); [print(x["id"]) for x in json.loads(t[t.find("["):] if "[" in t else "[]")]' \
+                | while read -r id; do
+                    hermes kanban reclaim "$id" --reason "pod restarted, worker gone" || true
+                  done || true
+              hermes gateway start; exec hermes serve --host 0.0.0.0 --port 9119
           envFrom:
             - secretRef: { name: hermes-credentials }
           env:
