@@ -8,6 +8,7 @@ resources:
 components:
   - ../shared
   - ../shared/agent-boards   # manages every agent's kanban board
+  - ../shared/homelab-docs    # knows the hgd1 docs (fetched live)
 configMapGenerator:
   - name: hermes-config
     files: [config.yaml, SOUL.md]
