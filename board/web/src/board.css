@@ -305,12 +305,102 @@ body {
   background: var(--fw-surface-2);
 }
 
-.board-move {
+/* The status picker in a card's dialog. */
+.board-status {
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: center;
+  min-width: 0;
 }
 
-.board-move > :first-child {
+.board-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-status-row > :last-child {
   flex: 1;
+  min-width: 0;
+}
+
+/* Phones (the Mobile artboard): the filter spans the width, status tabs
+   scroll sideways, and the selected status is one list that scrolls. */
+.board-head-mobile {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.board-head-mobile h1 {
+  margin: 0;
+}
+
+.board-tabs {
+  flex: none;
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--fw-border);
+}
+
+.board-tabs .fw-tabs {
+  border-bottom: 0;
+  gap: 20px;
+  min-width: max-content;
+}
+
+.board-tabs .fw-tab {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -16px;
+  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-list .board-card {
+  flex: none;
+  padding: 14px;
+}
+
+.board-list .board-card-title {
+  font-size: 15px;
+}
+
+.board-list .board-note {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.board-empty-mobile {
+  padding: 32px 12px;
+}
+
+@media (max-width: 720px) {
+  .board-main {
+    gap: 12px;
+  }
+  .board-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .board-agent-filter {
+    display: flex;
+  }
+  .board-agent-filter > * {
+    flex: 1;
+    justify-content: center;
+    min-height: 38px;
+  }
 }
