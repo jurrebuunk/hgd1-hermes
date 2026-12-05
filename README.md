@@ -60,7 +60,11 @@ and A2A URLs derive from the namespace, not hardcoded agent settings.
 <https://kanban.buunk.org> over WARP, Keycloak `/admins` only: one board with
 every agent's tasks, each card showing which agent it belongs to. Drag a card
 to another column (or use Move in its dialog) to move it, e.g. from triage to
-ready so the agent starts on it.
+ready so the agent starts on it. **Remove from board** in a card's dialog
+(after a confirmation) archives the task on its agent's board: Hermes keeps it,
+but its board, and so this one, leaves archived tasks out (`hermes kanban list
+--archived` on the agent still lists them). Tests: `npm test` in `board/web` and
+`python3 board/test_board.py`; the image build and CI run both.
 `deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of the
 board on loopback: image `ghcr.io/jurrebuunk/hgd1-hermes-board`, built from
 `board/` (`board.py` and a React page with `@flatwork-ui/react` in `board/web`)

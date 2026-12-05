@@ -8,7 +8,7 @@ WORKDIR /src
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run typecheck && npm run build
+RUN npm run typecheck && npm test && npm run build
 
 FROM python:3.14.10-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
 LABEL org.opencontainers.image.source="https://github.com/jurrebuunk/hgd1-hermes" \
