@@ -48,11 +48,18 @@ type User = { name: string; username: string; email: string; picture: string };
 const REFRESH_MS = 15000;
 // Moves a card; resolves to the refusal, or null when it moved.
 type MoveFn = (task: Task, status: string) => Promise<string | null>;
+// Removes a card from the board; resolves to the refusal, or null when it's gone.
+type RemoveFn = (task: Task) => Promise<string | null>;
 // Phones get the mobile design: status tabs and one list, no drag and drop.
 const narrowQuery = "(max-width: 720px)";
 // Columns a card can be moved to (board.py and the intake allow the same).
 // Not running (only an agent's dispatcher claims) or scheduled (needs a time).
 const MOVABLE = new Set(["triage", "todo", "ready", "review", "blocked", "done"]);
+// Removing a card archives it on its agent's board: Hermes keeps it (the
+// agent's `hermes kanban list --archived` still shows it), but leaves it off
+// the board.
+const REMOVED = "archived";
+const taskKey = (t: { agent: string; id: string }) => `${t.agent}/${t.id}`;
 const modeKey = "board.mode";
 
 // Hermes's columns; anything new still shows, with a neutral dot.
@@ -283,16 +290,60 @@ function TaskDialog({
   agentIndex,
   columns,
   onMove,
+  onRemove,
   onClose,
 }: {
   task: Task | null;
   agentIndex: number;
   columns: string[];
   onMove: MoveFn;
+  onRemove: RemoveFn;
   onClose: () => void;
 }) {
   const [refused, setRefused] = useState<string | null>(null);
-  useEffect(() => setRefused(null), [task?.agent, task?.id]);
+  // Remove asks first; the card stays until its agent's board has archived it.
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  useEffect(() => {
+    setRefused(null);
+    setConfirming(false);
+    setRemoving(false);
+    setRemoveError(null);
+  }, [task?.agent, task?.id]);
+  const remove = async () => {
+    if (!task) return;
+    setRemoveError(null);
+    setRemoving(true);
+    const err = await onRemove(task);
+    setRemoving(false);
+    if (err) {
+      setConfirming(false);
+      setRemoveError(err);
+    }
+    // Removed: App closes the dialog.
+  };
+  const footer = !task ? undefined : confirming ? (
+    <>
+      <Button variant="secondary" disabled={removing} onClick={() => setConfirming(false)}>
+        Cancel
+      </Button>
+      <Button variant="danger" loading={removing} leadingIcon={<Icon name="delete" />} onClick={remove}>
+        Remove
+      </Button>
+    </>
+  ) : (
+    <Button
+      variant="danger"
+      leadingIcon={<Icon name="delete" />}
+      onClick={() => {
+        setRemoveError(null);
+        setConfirming(true);
+      }}
+    >
+      Remove from board
+    </Button>
+  );
   const items = task
     ? [
         {
@@ -321,9 +372,21 @@ function TaskDialog({
       onClose={onClose}
       title={task?.title || "(untitled)"}
       subtitle={task ? `${task.agent} · ${task.id}` : undefined}
+      footer={footer}
     >
       {task && (
         <div className="board-detail">
+          {confirming && (
+            <Alert tone="warning" title="Remove this task from the board?">
+              {task.title || task.id} is archived on {task.agent}'s board and no longer shows here.
+              {task.status === "running" ? ` ${task.agent} stops working on it.` : ""}
+            </Alert>
+          )}
+          {removeError && (
+            <Alert tone="error" title="Couldn't remove the task" onDismiss={() => setRemoveError(null)}>
+              {removeError}
+            </Alert>
+          )}
           <DescriptionList items={items} />
           {refused && (
             <Alert tone="error" title="Move refused" onDismiss={() => setRefused(null)}>
@@ -360,11 +423,15 @@ export function App() {
   const [over, setOver] = useState<string | null>(null);
   const [moving, setMoving] = useState<Set<string>>(new Set());
   const [moveError, setMoveError] = useState<string | null>(null);
+  // Cards removed here, by when. A board read that started before a removal
+  // can still list the card; it stays hidden until a read that started after.
+  const [removed, setRemoved] = useState<Map<string, number>>(new Map());
   const narrow = useNarrow();
   // The status tab on phones; none picked yet means the first busy one.
   const [tab, setTab] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    const started = performance.now();
     try {
       const r = await fetch("api/board", { cache: "no-store", credentials: "same-origin" });
       // Session expired: OAuth2 Proxy answers with its sign-in; start over.
@@ -373,7 +440,13 @@ export function App() {
         return;
       }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setBoard(await r.json());
+      const next: Board = await r.json();
+      setBoard(next);
+      // The agent's board answered after these removals: it decides now.
+      setRemoved((gone) => {
+        const still = new Map([...gone].filter(([, at]) => at > started));
+        return still.size === gone.size ? gone : still;
+      });
       setUpdated(new Date());
       setError(null);
     } catch (e) {
@@ -439,6 +512,46 @@ export function App() {
     [refresh],
   );
 
+  // Remove a card (after the dialog's confirmation): archived on its agent's
+  // board first, and only then taken off this one. A refusal leaves it where
+  // it is and comes back as the reason.
+  const removeTask = useCallback(
+    async (task: Task): Promise<string | null> => {
+      const key = taskKey(task);
+      setMoving((m) => new Set(m).add(key));
+      try {
+        const r = await fetch(`api/tasks/${encodeURIComponent(task.agent)}/${encodeURIComponent(task.id)}/status`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: REMOVED }),
+        });
+        if (r.redirected || r.status === 401) {
+          location.reload();
+          return null;
+        }
+        if (!r.ok) {
+          const body = await r.json().catch(() => ({}));
+          throw new Error(body.error || `HTTP ${r.status}`);
+        }
+        setRemoved((gone) => new Map(gone).set(key, performance.now()));
+        setBoard((b) => (b ? { ...b, tasks: b.tasks.filter((t) => taskKey(t) !== key) } : b));
+        setOpen((o) => (o && taskKey(o) === key ? null : o));
+        refresh();
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      } finally {
+        setMoving((m) => {
+          const next = new Set(m);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [refresh],
+  );
+
   const agentIndex = useMemo(() => {
     const m = new Map<string, number>();
     board?.agents.forEach((a, i) => m.set(a.name, i));
@@ -446,7 +559,7 @@ export function App() {
   }, [board]);
 
   const agents = board?.agents ?? [];
-  const tasks = board?.tasks ?? [];
+  const tasks = (board?.tasks ?? []).filter((t) => !removed.has(taskKey(t)));
   const openCount = (agent: string) =>
     tasks.filter((t) => t.status !== "done" && (agent === "all" || t.agent === agent)).length;
   const visible = tasks.filter((t) => filter === "all" || t.agent === filter);
@@ -530,7 +643,7 @@ export function App() {
               <h1 className="fw-t-title">Queue</h1>
               <p className="fw-t-caption">
                 Everything queued by {agents.length === 2 ? "both agents" : "all agents"} · sorted by priority, then
-                oldest first · drag a card to another column, or change its status in the card
+                oldest first · drag a card to another column, or change its status or remove it in the card
               </p>
             </div>
           )}
@@ -652,6 +765,7 @@ export function App() {
         agentIndex={open ? (agentIndex.get(open.agent) ?? 0) : 0}
         columns={columns}
         onMove={moveTask}
+        onRemove={removeTask}
         onClose={() => setOpen(null)}
       />
     </FlatworkRoot>

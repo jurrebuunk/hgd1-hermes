@@ -3,13 +3,16 @@
 Behind OAuth2 Proxy (Keycloak, /admins) on loopback. For each agent in AGENTS
 it reads GET /board from that agent's kanban intake sidecar with the shared
 read-only token, and merges the columns. Moving a card between columns goes to
-the agent's intake with the shared move token (status only). The page is the React app in web/,
+the agent's intake with the shared move token (status only). Removing a card
+is moving it to archived: Hermes keeps it, but its GET /board leaves archived
+tasks out, so it stays off the board. The page is the React app in web/,
 built into DIST. See README.md.
 
   GET /            the page (DIST/index.html), and its files under /assets/
   GET /api/board   {agents: [...], columns: [...], tasks: [...]}
   GET /api/me      {name, username, email, picture}: who is signed in
   POST /api/tasks/<agent>/<id>/status  {"status": ...}: move a card
+                                        ("archived" removes it from the board)
   GET /healthz     liveness
 """
 import base64
@@ -26,7 +29,7 @@ LISTEN = int(os.environ.get("LISTEN_PORT", "8080"))
 AGENTS = os.environ.get("AGENTS", "").split()
 TOKEN = os.environ.get("KANBAN_READ_TOKEN", "")
 MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
-# Where a card may be dropped (the intake allows the same).
+# Where a card may be dropped (the intake allows the same); archived is Remove.
 MOVE_TO = {"triage", "todo", "ready", "review", "blocked", "done", "archived"}
 MOVE_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})/status$")
 # Each agent's kanban intake sidecar, by agent name.
@@ -39,6 +42,8 @@ FIELDS = (
     "progress", "warnings",
 )
 MAX_TEXT = 4000
+# Removed cards: never shown, even if an agent's board lists them.
+HIDDEN = {"archived"}
 
 
 def intake(agent, method, path, token, body=None):
@@ -98,6 +103,8 @@ def merged():
     for agent, board, error in results:
         agents.append({"name": agent, "ok": error is None, "error": error})
         for column in (board or {}).get("columns", []):
+            if column["name"] in HIDDEN:
+                continue
             if column["name"] not in columns:
                 columns.append(column["name"])
             for task in column.get("tasks", []):

@@ -1,6 +1,7 @@
 name: Board image
 
-# Builds board/ (the kanban board; the build runs the web typecheck). On main
+# Builds board/ (the kanban board; the build runs the web typecheck and
+# tests, and board.py's tests run first). On main
 # it publishes ghcr.io/jurrebuunk/hgd1-hermes-board:<board/VERSION> once: a
 # version that is already published is never overwritten, so bump
 # board/VERSION with every change to board/.
@@ -30,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: board.py tests
+        run: python3 board/test_board.py -v
 
       - name: Version
         id: version
