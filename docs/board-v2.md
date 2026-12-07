@@ -63,6 +63,11 @@ tasks alike (since 0.9.0).
 - Rows whose task is archived or gone are cleaned up by the ticker (a board
   that doesn't answer keeps its rows until it does).
 - A reassign to another board takes the time along (and parks the copy).
+- Firing and editing a time are serialised per task (one lock in the board
+  process; it runs as a single replica). The ticker's first read only picks
+  candidates: it re-reads the row and the task's status under the lock before
+  moving it to `ready`, and marks `fired_at` only on the row that fired, so a
+  task postponed, cancelled or changed to `due` mid-pass never starts early.
 - Cron jobs are expanded by a small parser in `board.py` (five fields, names,
   ranges, steps, the `@daily` aliases; `interval` and `once` jobs too), not
   `croniter`: the image stays plain Python and its tests run without pip. Cron

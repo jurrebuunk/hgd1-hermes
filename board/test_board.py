@@ -4,6 +4,7 @@ and agents; task times, the ticker and the calendar. `python3
 board/test_board.py` (CI runs it)."""
 import importlib.util
 import json
+import threading
 import os
 import unittest
 from unittest import mock
@@ -606,6 +607,85 @@ class Times(unittest.TestCase):
         self.assertEqual(board.create({"title": "x", "assignee": {"kind": "agent", "name": "bob"},
                                        "when": {"kind": "later", "start": self.now}})[0], 400)
         self.assertEqual(len(self.fake.calls), before)
+
+    def paused_tick(self, at):
+        """Run tick(at) in a thread that stops right after it has read the
+        schedule rows and bob's board (a stale snapshot): (thread, result,
+        resume). The edit under test goes in between."""
+        fake, reached, resume, result = self.fake, threading.Event(), threading.Event(), []
+
+        def intake(agent, method, path, token, body=None):
+            answer = fake(agent, method, path, token, body)
+            if path == "/board" and not reached.is_set():
+                reached.set()
+                self.assertTrue(resume.wait(5), "the test never resumed the ticker")
+            return answer
+
+        def run():
+            with mock.patch.object(board, "intake", intake):
+                result.extend(board.tick(at))
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self.assertTrue(reached.wait(5), "the ticker never read the board")
+        return thread, result, resume
+
+    def test_postponed_while_the_ticker_runs_does_not_start_early(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        thread, result, resume = self.paused_tick(self.now + HOUR)
+        # The ticker holds the old, due row and saw it scheduled; postpone it.
+        status, payload = board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + 3 * HOUR}, "jurre")
+        self.assertEqual((status, payload["task"]["status"]), (200, "scheduled"))
+        resume.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        # No early start, and the replacement is still to come.
+        self.assertNotIn(("ready", "bob", "t_1"), result)
+        self.assertNotIn({"status": "ready"}, [c[4] for c in self.fake.calls if c[1] == "PATCH"])
+        self.assertEqual(self.status("bob", "t_1"), "scheduled")
+        row = self.store.schedule_of("bob", "t_1")
+        self.assertEqual((row["start"], row["fired_at"]), (self.now + 3 * HOUR, None))
+        self.assertEqual(board.tick(self.now + 3 * HOUR - 1), [])
+        self.assertEqual(self.status("bob", "t_1"), "scheduled")
+        # At the new start: ready, once.
+        self.assertEqual(board.tick(self.now + 3 * HOUR), [("ready", "bob", "t_1")])
+        self.assertEqual(self.status("bob", "t_1"), "ready")
+        self.assertEqual(board.tick(self.now + 4 * HOUR), [])
+        self.assertEqual([c[4] for c in self.fake.calls if c[1] == "PATCH"].count({"status": "ready"}), 1)
+        self.assertEqual(self.store.schedule_of("bob", "t_1")["fired_at"], self.now + 3 * HOUR)
+
+    def test_cancelled_while_the_ticker_runs_does_not_start(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        thread, result, resume = self.paused_tick(self.now + HOUR)
+        status, payload = board.delete_schedule("bob", "t_1", "jurre")
+        self.assertEqual((status, payload["task"].get("status")), (200, "todo"))
+        resume.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertNotIn(("ready", "bob", "t_1"), result)
+        self.assertEqual(self.status("bob", "t_1"), "todo")
+        self.assertIsNone(self.store.schedule_of("bob", "t_1"))
+
+    def test_fired_marks_only_the_row_that_fired(self):
+        old = self.store.set_schedule("bob", "t_1", "at", self.now)
+        self.now += 1
+        self.store.set_schedule("bob", "t_1", "at", self.now + HOUR)
+        self.assertFalse(self.store.fired("bob", "t_1", self.now, old))
+        self.assertIsNone(self.store.schedule_of("bob", "t_1")["fired_at"])
+        self.assertTrue(self.store.fired("bob", "t_1", self.now, self.store.schedule_of("bob", "t_1")))
+        self.assertFalse(self.store.fired("bob", "t_1", self.now + 5))  # once
+        self.assertEqual(self.store.schedule_of("bob", "t_1")["fired_at"], self.now)
+
+    def test_rescheduled_from_start_at_to_due_by_while_the_ticker_runs(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        thread, result, resume = self.paused_tick(self.now + HOUR)
+        self.assertEqual(board.put_schedule("bob", "t_1", {"kind": "due", "start": self.now + HOUR})[0], 200)
+        resume.set()
+        thread.join(5)
+        self.assertEqual(result, [])
+        self.assertEqual(self.status("bob", "t_1"), "todo")
+        row = self.store.schedule_of("bob", "t_1")
+        self.assertEqual((row["kind"], row["fired_at"]), ("due", None))
 
     def test_refusals(self):
         for body in (

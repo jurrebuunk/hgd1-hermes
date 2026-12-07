@@ -51,6 +51,7 @@ port (PEER_LISTEN_PORT) with the shared peer token, as with agent-board.
   GET /healthz     liveness
 """
 import base64
+import contextlib
 import datetime
 import hmac
 import http.client
@@ -178,9 +179,11 @@ def move(agent, task_id, body):
         return status, {"error": detail if isinstance(detail, str) else json.dumps(detail)}
     # Moved by hand: a start time it was waiting for no longer applies (a due
     # date stays); archived, the ticker drops the row anyway.
-    old = STORE.schedule_of(agent, task_id) if STORE else None
-    if old and old["kind"] == "at" and not old["fired_at"]:
-        STORE.drop_schedule(agent, task_id)
+    if STORE:
+        with schedule_lock(agent, task_id):
+            old = STORE.schedule_of(agent, task_id)
+            if old and old["kind"] == "at" and not old["fired_at"]:
+                STORE.drop_schedule(agent, task_id)
     return 200, {"ok": True, "task": {k: (payload.get("task") or {}).get(k) for k in ("id", "status")}}
 
 
@@ -341,15 +344,16 @@ def update(agent, task_id, body):
     result = {"ok": True, "agent": to_agent, "task": {"id": task.get("id"), "status": task.get("status")},
               "moved_from": f"{agent}/{task_id}"}
     # Its time comes along; a start time it still waits for parks the copy.
-    old_time = STORE.schedule_of(agent, task_id) if STORE else None
-    if old_time and task.get("id"):
-        moved = STORE.move_schedule(agent, task_id, to_agent, task["id"])
-        if moved["kind"] == "at" and not moved["fired_at"]:
-            why = park(to_agent, task["id"], task.get("status"))
-            if why:
-                result["warning"] = f"its start time came along, but it couldn't wait in scheduled: {why}"
-            else:
-                result["task"]["status"] = "scheduled"
+    if STORE and task.get("id"):
+        with schedule_lock(agent, task_id), schedule_lock(to_agent, task["id"]):
+            old_time = STORE.schedule_of(agent, task_id)
+            moved = STORE.move_schedule(agent, task_id, to_agent, task["id"]) if old_time else None
+            if moved and moved["kind"] == "at" and not moved["fired_at"]:
+                why = park(to_agent, task["id"], task.get("status"))
+                if why:
+                    result["warning"] = f"its start time came along, but it couldn't wait in scheduled: {why}"
+                else:
+                    result["task"]["status"] = "scheduled"
     status, payload = intake(agent, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, {"status": "archived"})
     if status != 200:
         why = payload if status is None else refusal(payload, status)
@@ -367,6 +371,28 @@ MAX_LENGTH = 14 * 86400
 # What a task may be parked from (Hermes: schedule_task); the people store
 # takes anything, but a finished task has nothing left to start.
 UNSTARTABLE = {"done", "archived"}
+
+# One task's time is changed (PUT/DELETE, a move, a reassignment) or fired by
+# the ticker under its lock, from the row and status read inside it: the
+# ticker never starts a task from a row an edit has replaced or removed.
+_SCHEDULE_LOCKS = {}
+_SCHEDULE_LOCKS_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def schedule_lock(board_name, task_id):
+    key = (board_name, task_id)
+    with _SCHEDULE_LOCKS_GUARD:
+        entry = _SCHEDULE_LOCKS.setdefault(key, [threading.Lock(), 0])
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _SCHEDULE_LOCKS_GUARD:
+            entry[1] -= 1
+            if not entry[1]:
+                del _SCHEDULE_LOCKS[key]
 
 
 def schedule_view(row):
@@ -434,6 +460,11 @@ def put_schedule(board_name, task_id, body, who="?"):
         return 400, {"error": error}
     if not MOVE_TOKEN:
         return 503, {"error": "changing tasks is not configured (no KANBAN_MOVE_TOKEN)"}
+    with schedule_lock(board_name, task_id):
+        return _put_schedule(board_name, task_id, when, who)
+
+
+def _put_schedule(board_name, task_id, when, who):
     kind, start, end = when
     current, task = task_status(board_name, task_id)
     if current is None:
@@ -464,6 +495,11 @@ def delete_schedule(board_name, task_id, who="?"):
         return 503, {"error": "times are not configured (no PEOPLE_DB)"}
     if not known(board_name):
         return 404, {"error": f"unknown board {board_name}"}
+    with schedule_lock(board_name, task_id):
+        return _delete_schedule(board_name, task_id)
+
+
+def _delete_schedule(board_name, task_id):
     old = STORE.schedule_of(board_name, task_id)
     if not old:
         return 200, {"ok": True, "schedule": None, "task": {"id": task_id}}
@@ -485,7 +521,11 @@ def tick(now=None):
     """One pass of the ticker: "at" tasks whose start has come move from
     scheduled to ready (once), and rows of tasks that are archived or gone
     are dropped. A board that can't be read is left for the next pass.
-    Returns what it did, for the log and the tests."""
+    Returns what it did, for the log and the tests.
+
+    The rows and boards read first only say which tasks to look at: each one
+    is decided under its schedule lock from its row and status as they are
+    then, so an edit in between (postponed, cancelled, moved) wins."""
     if not STORE:
         return []
     now = time.time() if now is None else now
@@ -502,21 +542,55 @@ def tick(now=None):
         for row in (r for r in rows if r["board"] == board_name):
             task_id = row["task_id"]
             if task_id not in statuses:
-                STORE.drop_schedule(board_name, task_id)
-                done.append(("dropped", board_name, task_id))
-            elif row["kind"] == "at" and not row["fired_at"] and row["start"] <= now:
-                if statuses[task_id] != "scheduled":
-                    # Someone moved it already; nothing to start.
-                    STORE.fired(board_name, task_id, now)
-                    done.append(("passed", board_name, task_id))
-                elif MOVE_TOKEN:
-                    why = set_status(board_name, task_id, "ready")
-                    if why is None:
-                        STORE.fired(board_name, task_id, now)
-                        done.append(("ready", board_name, task_id))
-                    else:
-                        done.append(("refused", board_name, task_id, why))
+                item = drop_gone(board_name, task_id)
+            elif due(row, now):
+                item = fire(board_name, task_id, now)
+            else:
+                continue
+            if item:
+                done.append(item)
     return done
+
+
+def due(row, now):
+    return bool(row) and row["kind"] == "at" and not row["fired_at"] and row["start"] <= now
+
+
+def drop_gone(board_name, task_id):
+    """Drop the time of a task that is archived or gone, if it still is."""
+    with schedule_lock(board_name, task_id):
+        if not STORE.schedule_of(board_name, task_id):
+            return None
+        current, task = task_status(board_name, task_id)
+        if current is None and task[0] != 404:
+            return None  # can't tell now; the next pass tries again
+        if current is not None and current not in HIDDEN:
+            return None
+        STORE.drop_schedule(board_name, task_id)
+        return ("dropped", board_name, task_id)
+
+
+def fire(board_name, task_id, now):
+    """Start one task whose start has come, from its row and status as they
+    are now; mark exactly that row fired."""
+    with schedule_lock(board_name, task_id):
+        row = STORE.schedule_of(board_name, task_id)
+        if not due(row, now):
+            return None  # postponed, cancelled or fired meanwhile
+        current, _ = task_status(board_name, task_id)
+        if current is None:
+            return None
+        if current != "scheduled":
+            # Someone moved it already; nothing to start.
+            STORE.fired(board_name, task_id, now, row)
+            return ("passed", board_name, task_id)
+        if not MOVE_TOKEN:
+            return None
+        why = set_status(board_name, task_id, "ready")
+        if why is not None:
+            return ("refused", board_name, task_id, why)
+        STORE.fired(board_name, task_id, now, row)
+        return ("ready", board_name, task_id)
 
 
 def ticker():

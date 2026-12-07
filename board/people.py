@@ -199,11 +199,19 @@ class Store:
             self.save()
         return old
 
-    def fired(self, board, task_id, at=None):
+    def fired(self, board, task_id, at=None, row=None):
+        """Mark a time fired; given the row that fired, only while it is
+        still that row (not one set since). Whether it marked it."""
+        sql = "UPDATE schedule SET fired_at = ? WHERE board = ? AND task_id = ? AND fired_at IS NULL"
+        args = [int(at or time.time()), board, task_id]
+        if row is not None:
+            sql += ' AND kind = ? AND start = ? AND "end" IS ? AND updated_at = ?'
+            args += [row["kind"], row["start"], row["end"], row["updated_at"]]
         with self.lock:
-            self.db.execute("UPDATE schedule SET fired_at = ? WHERE board = ? AND task_id = ?",
-                            (int(at or time.time()), board, task_id))
-        self.save()
+            changed = self.db.execute(sql, args).rowcount
+        if changed:
+            self.save()
+        return bool(changed)
 
     def move_schedule(self, board, task_id, to_board, to_id):
         """A task copied to another board keeps its time."""
