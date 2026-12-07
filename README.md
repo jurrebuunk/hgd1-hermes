@@ -32,6 +32,7 @@ deploy/
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
   board/                        # kanban board of all agents (kanban.buunk.org)
 board/                          # the board's image: board.py + web/ (React, @flatwork-ui/react)
+docs/board-v2.md                # plan: people, calendar, sessions, CalDAV (board v2)
 ```
 
 ## Change an agent
