@@ -17,8 +17,9 @@ built into DIST. See README.md.
                    running board task, its task id
   POST /api/tasks/<agent>/<id>/status  {"status": ...}: move a card
                                         ("archived" removes it from the board)
-  POST /api/tasks  {title, body?, tenant?, priority?, triage?, assignee}: a new
-                   task; assignee {"kind": "agent"|"person", "name": ...}
+  POST /api/tasks  {title, body?, tenant?, priority?, start?, assignee}: a new
+                   task; assignee {"kind": "agent"|"person", "name": ...};
+                   start "triage", "todo" or "ready" (default)
   POST /api/tasks/<agent>/<id>  {assignee?, priority?}: change a card. A new
                    assignee on another board is a new task there (same title,
                    body, tag, priority) and the old one archived
@@ -159,8 +160,8 @@ def priority_ok(value):
 
 def create(body):
     """A new task on the assignee's board: (status, payload)."""
-    if not isinstance(body, dict) or not set(body) <= {"title", "body", "tenant", "priority", "triage", "assignee"}:
-        return 400, {"error": "fields: title, body, tenant, priority, triage, assignee"}
+    if not isinstance(body, dict) or not set(body) <= {"title", "body", "tenant", "priority", "triage", "start", "assignee"}:
+        return 400, {"error": "fields: title, body, tenant, priority, start, assignee"}
     title = body.get("title")
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE:
         return 400, {"error": f"a title of 1..{MAX_TITLE} characters is required"}
@@ -171,6 +172,9 @@ def create(body):
         return 400, {"error": "priority must be 0..9"}
     if "triage" in body and not isinstance(body["triage"], bool):
         return 400, {"error": "triage must be true or false"}
+    start = body.get("start", "triage" if body.get("triage") else "ready")
+    if start not in ("triage", "todo", "ready"):
+        return 400, {"error": "start must be triage, todo or ready"}
     agent, assignee = target(body.get("assignee"))
     if agent is None:
         return 400, {"error": assignee}
@@ -182,7 +186,9 @@ def create(body):
             new[key] = body[key].strip()
     if body.get("priority"):
         new["priority"] = body["priority"]
-    if body.get("triage"):
+    # Todo starts in triage and is moved right after: created as ready, an
+    # agent's dispatcher could claim it first.
+    if start in ("triage", "todo"):
         new["triage"] = True
     status, payload = intake(agent, "POST", "/tasks", MOVE_TOKEN, new)
     if status is None:
@@ -190,7 +196,15 @@ def create(body):
     if status not in (200, 201):
         return status, {"error": refusal(payload, status)}
     task = payload.get("task") or {}
-    return 200, {"ok": True, "agent": agent, "task": {k: task.get(k) for k in ("id", "status", "assignee")}}
+    result = {"ok": True, "agent": agent, "task": {k: task.get(k) for k in ("id", "status", "assignee")}}
+    if start == "todo" and task.get("id"):
+        status, payload = intake(agent, "PATCH", f"/tasks/{task['id']}", MOVE_TOKEN, {"status": "todo"})
+        if status == 200:
+            result["task"]["status"] = "todo"
+        else:
+            why = payload if status is None else refusal(payload, status)
+            result["warning"] = f"created in triage, not todo: {why}"
+    return 200, result
 
 
 def refusal(payload, status):

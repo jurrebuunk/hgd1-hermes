@@ -76,6 +76,11 @@ describe("sessions page", () => {
     expect(within(bitch).getByText("Working now")).toBeTruthy();
     expect(within(bitch).getByText("Summarise alerts")).toBeTruthy();
     expect(within(bitch).getByRole("link", { name: "t_3e92" })).toBeTruthy();
+    // How recently it moved, not how long the session has been open.
+    const card = within(bitch).getByText("Working now").closest(".sessions-live-card") as HTMLElement;
+    expect(card.textContent).toContain("active 30s ago");
+    expect(card.textContent).toContain("open since");
+    expect(card.textContent).not.toMatch(/for \d+ (min|h)/);
 
     const table = within(bitch).getByRole("table");
     expect(within(table).getByText("Plan the UPS swap")).toBeTruthy();

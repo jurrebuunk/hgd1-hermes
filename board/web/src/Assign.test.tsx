@@ -76,7 +76,7 @@ describe("people and agents", () => {
     expect(screen.getByRole("button", { name: "Bump flatwork" })).toBeTruthy();
   });
 
-  it("creates a task for an agent, waiting in triage", async () => {
+  it("creates a task for an agent, starting in triage", async () => {
     const posts = server({ "api/tasks": { ok: true, agent: "bob", task: { id: "t_9", status: "triage" } } });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "New task" }));
@@ -87,9 +87,13 @@ describe("people and agents", () => {
     expect(posts).toHaveLength(0);
 
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Write the CalDAV plugin" } });
-    fireEvent.change(within(dialog).getByLabelText("For"), { target: { value: "agent:bob" } });
-    fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "2" } });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Wait in triage/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "For: jurre" }));
+    fireEvent.click(screen.getByRole("option", { name: /^bob/ }));
+    // The line under the form says what happens.
+    expect(within(dialog).getByText("Goes on bob's board in Todo.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start in: Todo" }));
+    fireEvent.click(screen.getByRole("option", { name: /^Triage/ }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Medium" }));
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Create task" }));
     });
@@ -101,7 +105,7 @@ describe("people and agents", () => {
           body: "",
           tenant: "",
           priority: 2,
-          triage: true,
+          start: "triage",
           assignee: { kind: "agent", name: "bob" },
         },
       },
@@ -109,31 +113,37 @@ describe("people and agents", () => {
     expect(await screen.findByText("Created t_9 on bob's board.")).toBeTruthy();
   });
 
-  it("creates a task for someone not on the board yet by username", async () => {
+  it("creates a task for someone not on the board yet by typing their username", async () => {
     const posts = server({ "api/tasks": { ok: true, agent: "bitch", task: { id: "t_8" } } });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "New task" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Review the plan" } });
-    fireEvent.change(within(dialog).getByLabelText("For"), { target: { value: "other" } });
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "Not Valid" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create task" }));
-    expect(posts).toHaveLength(0);
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "rinze" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "For: jurre" }));
+    fireEvent.change(screen.getByLabelText("Find a person or agent, or type a username"), { target: { value: "Not Valid" } });
+    expect(screen.queryByRole("option", { name: /Assign to/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Find a person or agent, or type a username"), { target: { value: "rinze" } });
+    fireEvent.click(screen.getByRole("option", { name: /^Assign to rinze/ }));
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Create task" }));
     });
     expect((posts[0]!.body as { assignee: unknown }).assignee).toEqual({ kind: "person", name: "rinze" });
   });
 
-  it("reassigns on the same board right away", async () => {
+  it("reassigns on the same board right away, with an undo", async () => {
     const posts = server({ "api/tasks/bitch/t_1": { ok: true, agent: "bitch", task: { id: "t_1" } } });
     render(<App />);
-    const dialog = await openCard("Call the ISP");
+    const panel = await openCard("Call the ISP");
+    fireEvent.click(within(panel).getByRole("button", { name: "Assignee: jurre (you)" }));
     await act(async () => {
-      fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "agent:bitch" } });
+      fireEvent.click(screen.getByRole("option", { name: /^bitch/ }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bitch/t_1", body: { assignee: { kind: "agent", name: "bitch" } } }]);
+    expect(within(panel).getByText("Assigned to bitch.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Undo" }));
+    });
+    expect(posts[1]).toEqual({ url: "api/tasks/bitch/t_1", body: { assignee: { kind: "person", name: "jurre" } } });
   });
 
   it("asks before moving a task to another board, then says where it went", async () => {
@@ -141,12 +151,15 @@ describe("people and agents", () => {
       "api/tasks/bob/t_2": { ok: true, agent: "bitch", task: { id: "t_7" }, moved_from: "bob/t_2" },
     });
     render(<App />);
-    const dialog = await openCard("Bump flatwork");
-    fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "person:jurre" } });
+    const panel = await openCard("Bump flatwork");
+    fireEvent.click(within(panel).getByRole("button", { name: "Assignee: bob" }));
+    const option = screen.getByRole("option", { name: /^jurre \(you\)/ });
+    expect(option.textContent).toContain("other board");
+    fireEvent.click(option);
     expect(posts).toHaveLength(0);
-    expect(within(dialog).getByText("Move to bitch's board?")).toBeTruthy();
+    expect(screen.getByText("Move to bitch's board?")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Move it" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to bitch" }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { assignee: { kind: "person", name: "jurre" } } }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -158,37 +171,37 @@ describe("people and agents", () => {
       "api/tasks/bob/t_2": { ok: true, agent: "bitch", task: { id: "t_6" }, moved_from: "bob/t_2" },
     });
     render(<App />);
-    const dialog = await openCard("Bump flatwork");
-    fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "other" } });
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "rinze" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
+    const panel = await openCard("Bump flatwork");
+    fireEvent.click(within(panel).getByRole("button", { name: "Assignee: bob" }));
+    fireEvent.change(screen.getByLabelText("Find a person or agent, or type a username"), { target: { value: "rinze" } });
+    fireEvent.click(screen.getByRole("option", { name: /^Assign to rinze/ }));
     expect(posts).toHaveLength(0);
-    expect(within(dialog).getByText("Move to bitch's board?")).toBeTruthy();
+    expect(screen.getByText("Move to bitch's board?")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Move it" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to bitch" }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { assignee: { kind: "person", name: "rinze" } } }]);
   });
 
-  it("assigns a typed username on the same board right away", async () => {
-    const posts = server({ "api/tasks/bitch/t_1": { ok: true, agent: "bitch", task: { id: "t_1" } } });
+  it("changes the status from its menu", async () => {
+    const posts = server({ "api/tasks/bob/t_2/status": { ok: true, task: { id: "t_2", status: "ready" } } });
     render(<App />);
-    const dialog = await openCard("Call the ISP");
-    fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "other" } });
-    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "rinze" } });
+    const panel = await openCard("Bump flatwork");
+    fireEvent.click(within(panel).getByRole("button", { name: "Status: Todo" }));
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
+      fireEvent.click(screen.getByRole("option", { name: /^Ready/ }));
     });
-    expect(posts).toEqual([{ url: "api/tasks/bitch/t_1", body: { assignee: { kind: "person", name: "rinze" } } }]);
+    expect(posts).toEqual([{ url: "api/tasks/bob/t_2/status", body: { status: "ready" } }]);
   });
 
-  it("changes the priority", async () => {
+  it("changes the priority with one click", async () => {
     const posts = server({ "api/tasks/bob/t_2": { ok: true, agent: "bob", task: { id: "t_2" } } });
     render(<App />);
-    const dialog = await openCard("Bump flatwork");
+    const panel = await openCard("Bump flatwork");
     await act(async () => {
-      fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "3" } });
+      fireEvent.click(within(panel).getByRole("radio", { name: "Urgent" }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { priority: 3 } }]);
+    expect(within(panel).getByText("Priority urgent.")).toBeTruthy();
   });
 });

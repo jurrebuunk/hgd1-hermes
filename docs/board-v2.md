@@ -151,6 +151,12 @@ time, since task runs don't record the session id.
 2. **Board 0.6: Sessions page** + header nav. Read only, lowest risk. The
    "all time" count in the design isn't shown: Hermes has no session count,
    so the page shows working, started today and cost today instead.
+3. **Board 0.7.1: the task panel** (design row "v2 task details"): header as
+   designed (account menu with Log out), card details in a side panel (a
+   bottom sheet on phones) with status menu, assignee picker (search, People,
+   Agents, typed usernames, "Move to …'s board?") and one-click priority,
+   each saving at once with Undo; New task with chips (assignee, start in
+   triage/todo/ready, priority, tag). Sessions: "active Xs ago · open since".
 3. **Board 0.7: people and assignees**, New task dialog, reassign. Also fixes
    #29: the Sessions cost stat is now "cost of today's sessions" (Hermes has
    no spend per day), with "+" while older pages may add to it.

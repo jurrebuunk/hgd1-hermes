@@ -731,3 +731,512 @@ body {
     padding-bottom: 80px;
   }
 }
+
+/* Header, as designed: brand and page links left; New task, mode and the
+   account menu right. */
+.app-header {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  min-height: 56px;
+  padding: 0 24px;
+  background: var(--fw-surface);
+  border-bottom: 1px solid var(--fw-border);
+}
+
+.app-header-start,
+.app-header-end {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.app-header-end {
+  gap: 8px;
+}
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  font-weight: 600;
+  color: var(--fw-heading);
+  text-decoration: none;
+}
+
+.app-nav {
+  display: flex;
+  gap: 4px;
+}
+
+.app-nav .fw-nav-item {
+  text-decoration: none;
+}
+
+.app-live {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.app-avatar-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.app-avatar-btn:focus-visible {
+  outline: 2px solid var(--fw-focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    padding: 0 8px 0 16px;
+  }
+}
+
+/* The task panel: a drawer on the right, a sheet from the bottom on phones. */
+.fw-drawer.panel {
+  width: 520px;
+}
+
+.fw-drawer.panel-sheet {
+  inset: auto 0 0 0;
+  width: 100%;
+  height: auto;
+  max-height: 88dvh;
+  border-left: 0;
+  border-top: 1px solid var(--fw-border-strong);
+  border-radius: 16px 16px 0 0;
+}
+
+.panel .fw-dialog-body {
+  padding: 16px 16px 20px !important;
+}
+
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-props {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  row-gap: 2px;
+}
+
+.panel-label {
+  font-size: 13px;
+  padding-left: 8px;
+}
+
+.panel-value {
+  margin: 0;
+  min-width: 0;
+}
+
+.panel-value > .fw-anchor {
+  display: block;
+}
+
+.panel-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--fw-r-sm);
+  background: transparent;
+  color: var(--fw-heading);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-row-btn:hover,
+.panel-row-btn[aria-expanded="true"] {
+  background: var(--fw-surface-2);
+}
+
+.panel-strong {
+  font-weight: 500;
+}
+
+.panel-chevron {
+  margin-left: auto;
+  color: var(--fw-muted);
+}
+
+.panel-prio-row {
+  padding: 6px 0;
+}
+
+.panel-prio {
+  display: flex;
+}
+
+.panel-prio .fw-seg {
+  flex: 1;
+  justify-content: center;
+  gap: 6px;
+}
+
+.panel-prio-compact {
+  display: inline-flex;
+}
+
+.panel-prio-compact .fw-seg {
+  flex: none;
+  padding: 0 10px;
+}
+
+.panel-tag {
+  display: inline-block;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fw-border);
+}
+
+.panel-section h3 {
+  margin: 0;
+}
+
+.panel-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.panel-activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.panel-activity .fw-t-mono {
+  margin-right: 8px;
+}
+
+.panel .fw-dialog-foot {
+  align-items: center;
+}
+
+.panel-foot-text {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.panel-remove {
+  color: var(--fw-error);
+}
+
+/* Pickers: popovers on desktop, a second sheet on phones. */
+.panel-pop {
+  width: 300px;
+  max-width: 80vw;
+  padding: 4px;
+  z-index: 30;
+}
+
+.panel-pop-wide {
+  width: 340px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.panel-options {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.panel-options ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.panel-option {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.panel-option-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.panel-check {
+  margin-left: auto;
+  color: var(--fw-accent);
+}
+
+.panel-other {
+  margin-left: auto;
+  height: 20px;
+  font-size: 11px;
+}
+
+.panel-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.panel-search {
+  padding: 8px;
+  border-bottom: 1px solid var(--fw-border);
+}
+
+.panel-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+}
+
+.panel-search-box .fw-icon {
+  color: var(--fw-muted);
+}
+
+.panel-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.panel-none {
+  margin: 0;
+  padding: 12px;
+}
+
+.panel-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.panel-confirm-avatars {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fw-muted);
+}
+
+.panel-confirm-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fw-heading);
+}
+
+.panel-confirm-text {
+  margin: 0;
+  font-size: 13px;
+}
+
+.panel-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.panel-subview-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -8px 0 4px -8px;
+}
+
+.panel-sheet .panel-option {
+  min-height: 56px;
+}
+
+.panel-sheet .panel-search-box {
+  height: 44px;
+}
+
+.panel-sheet .panel-options {
+  max-height: none;
+}
+
+.panel-sheet .panel-confirm-actions {
+  flex-direction: column-reverse;
+}
+
+.panel-sheet .panel-confirm-actions .fw-btn {
+  width: 100%;
+  height: 48px;
+}
+
+/* New task: borderless title and description, then the chips. */
+.nt-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.nt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nt-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.nt-title input,
+.nt-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 4px 0;
+  font: inherit;
+}
+
+.nt-title input {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--fw-heading);
+}
+
+.nt-body textarea {
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fw-text);
+}
+
+.nt-title input:focus-visible,
+.nt-body textarea:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--fw-focus);
+}
+
+.nt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.nt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--fw-border-strong);
+  border-radius: 999px;
+  background: var(--fw-surface);
+  color: var(--fw-heading);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nt-chip .fw-avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+.nt-chip .fw-icon {
+  color: var(--fw-muted);
+}
+
+.nt-tag input {
+  width: 72px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--fw-mono);
+  font-size: 12px;
+}
+
+.nt-help {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .nt-chips .fw-popover {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    top: auto;
+    bottom: 16px;
+    width: auto;
+  }
+  .nt-help {
+    flex-basis: 100%;
+  }
+}
+
+/* The search field's box is the label: no second focus ring on the input. */
+.panel-search-box input:focus,
+.panel-search-box input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.panel-search-box:focus-within {
+  border-color: var(--fw-focus);
+  outline: 2px solid var(--fw-focus);
+  outline-offset: 1px;
+}

@@ -208,6 +208,23 @@ class People(unittest.TestCase):
         self.assertEqual(fake.calls[0][:3], ("bob", "POST", "/tasks"))
         self.assertEqual(fake.calls[0][4], {"title": "Write tests", "assignee": "default", "triage": True})
 
+    def test_create_in_todo_goes_through_triage(self):
+        fake = FakeBoards()
+        status, payload = self.run_with(fake, board.create, {
+            "title": "Plan it", "start": "todo", "assignee": {"kind": "agent", "name": "bob"}})
+        self.assertEqual((status, payload["task"]["status"]), (200, "todo"))
+        self.assertEqual([(c[1], c[2], c[4]) for c in fake.calls], [
+            ("POST", "/tasks", {"title": "Plan it", "assignee": "default", "triage": True}),
+            ("PATCH", "/tasks/t_new_bob", {"status": "todo"}),
+        ])
+
+    def test_create_ready_and_bad_start(self):
+        fake = FakeBoards()
+        self.run_with(fake, board.create, {"title": "Go", "start": "ready", "assignee": {"kind": "agent", "name": "bob"}})
+        self.assertNotIn("triage", fake.calls[0][4])
+        self.assertEqual(self.run_with(fake, board.create, {"title": "x", "start": "done",
+                                                             "assignee": {"kind": "agent", "name": "bob"}})[0], 400)
+
     def test_create_refuses(self):
         fake = FakeBoards()
         for body in (
