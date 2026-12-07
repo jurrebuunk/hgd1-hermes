@@ -32,9 +32,10 @@ Calendar, Sessions, Connect your iPhone).
 No second task store, and bitch already reads and moves every board
 (`agent-board`). The card shows "Jurre · kept by bitch".
 
-**People list:** `PEOPLE` env in `deploy/board/deployment.yaml`
-(`jurre=Jurre Buunk`), same pattern as `AGENTS`. The signed-in person's avatar
-comes from `/api/me` as today.
+**People list:** no list in Git (people stay out of Git). The board knows the
+signed-in person (`/api/me`) and every non-agent assignee on the boards; New
+task and the Assignee picker take any other username. Only
+`PEOPLE_BOARD=bitch` is configured.
 
 **Reassigning** on the same board (person ↔ bitch) is a `PATCH assignee`.
 Across boards (anything ↔ bob) it is: create on the target board (same title,
@@ -150,7 +151,9 @@ time, since task runs don't record the session id.
 2. **Board 0.6: Sessions page** + header nav. Read only, lowest risk. The
    "all time" count in the design isn't shown: Hermes has no session count,
    so the page shows working, started today and cost today instead.
-3. **Board 0.7: people and assignees**, New task dialog, reassign.
+3. **Board 0.7: people and assignees**, New task dialog, reassign. Also fixes
+   #29: the Sessions cost stat is now "cost of today's sessions" (Hermes has
+   no spend per day), with "+" while older pages may add to it.
 4. **Board 0.8: schedule store, Scheduled column, Calendar.**
 5. **bitch** manages people's tasks (section 4).
 6. **CalDAV** for the iPhone (section 5).

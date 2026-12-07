@@ -5,7 +5,7 @@ import { Avatar } from "@flatwork-ui/react";
 // Phones get the mobile design: one list at a time, a tab bar at the bottom.
 export const narrowQuery = "(max-width: 720px)";
 
-// One look per agent, in AGENTS order: the first filled with the accent, the
+// Agents are square, people round. One look per agent, in AGENTS order: the first filled with the accent, the
 // rest outlined in a status colour, so agents with the same initial differ.
 export const AGENT_STYLES = [
   { background: "var(--fw-accent)", borderColor: "var(--fw-accent)", color: "var(--fw-on-accent)" },
@@ -17,7 +17,7 @@ export const AGENT_STYLES = [
 
 export function AgentAvatar({ agent, index, size }: { agent: string; index: number; size?: "sm" | "md" }) {
   return (
-    <Avatar size={size ?? "sm"} aria-hidden="true" style={AGENT_STYLES[index % AGENT_STYLES.length]}>
+    <Avatar size={size ?? "sm"} square aria-hidden="true" style={AGENT_STYLES[index % AGENT_STYLES.length]}>
       {agent.slice(0, 1).toUpperCase()}
     </Avatar>
   );

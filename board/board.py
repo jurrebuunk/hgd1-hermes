@@ -17,6 +17,14 @@ built into DIST. See README.md.
                    running board task, its task id
   POST /api/tasks/<agent>/<id>/status  {"status": ...}: move a card
                                         ("archived" removes it from the board)
+  POST /api/tasks  {title, body?, tenant?, priority?, triage?, assignee}: a new
+                   task; assignee {"kind": "agent"|"person", "name": ...}
+  POST /api/tasks/<agent>/<id>  {assignee?, priority?}: change a card. A new
+                   assignee on another board is a new task there (same title,
+                   body, tag, priority) and the old one archived
+
+People are anyone assigned who isn't an agent: their tasks live on
+PEOPLE_BOARD's board, assigned to their username, and no agent starts them.
   GET /healthz     liveness
 """
 import base64
@@ -37,6 +45,14 @@ MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
 # Where a card may be dropped (the intake allows the same); archived is Remove.
 MOVE_TO = {"triage", "todo", "ready", "review", "blocked", "done", "archived"}
 MOVE_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})/status$")
+TASK_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})$")
+# The agent whose board keeps people's tasks (bitch); none: no people.
+PEOPLE_BOARD = os.environ.get("PEOPLE_BOARD", "")
+# A person's Keycloak username, as Hermes stores it in assignee.
+USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+# What an agent's own tasks carry as assignee (its profile).
+AGENT_ASSIGNEES = {None, "", "default"}
+MAX_TITLE = 300
 # Each agent's kanban intake sidecar, by agent name.
 AGENT_URL = os.environ.get("AGENT_URL", "http://hermes.hermes-{agent}.svc.cluster.local:8650")
 DIST = os.path.realpath(os.environ.get("DIST", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")))
@@ -112,6 +128,131 @@ def move(agent, task_id, body):
     return 200, {"ok": True, "task": {k: (payload.get("task") or {}).get(k) for k in ("id", "status")}}
 
 
+def person_of(task_assignee, agent):
+    """The person a card is for, or None when it's the agent's own."""
+    if task_assignee in AGENT_ASSIGNEES or task_assignee == agent or task_assignee in AGENTS:
+        return None
+    return task_assignee
+
+
+def target(assignee):
+    """(board, assignee to store) for {"kind", "name"}, or (None, error)."""
+    if not isinstance(assignee, dict) or set(assignee) != {"kind", "name"}:
+        return None, 'assignee must be {"kind": "agent" or "person", "name": ...}'
+    kind, name = assignee["kind"], assignee["name"]
+    if kind == "agent":
+        if name not in AGENTS:
+            return None, f"unknown agent {name}"
+        return name, "default"
+    if kind == "person":
+        if not PEOPLE_BOARD:
+            return None, "people's tasks are not configured (no PEOPLE_BOARD)"
+        if not isinstance(name, str) or not USERNAME.match(name) or name in AGENTS or name == "default":
+            return None, "a person is a lowercase username"
+        return PEOPLE_BOARD, name
+    return None, 'assignee kind must be "agent" or "person"'
+
+
+def priority_ok(value):
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9
+
+
+def create(body):
+    """A new task on the assignee's board: (status, payload)."""
+    if not isinstance(body, dict) or not set(body) <= {"title", "body", "tenant", "priority", "triage", "assignee"}:
+        return 400, {"error": "fields: title, body, tenant, priority, triage, assignee"}
+    title = body.get("title")
+    if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE:
+        return 400, {"error": f"a title of 1..{MAX_TITLE} characters is required"}
+    for key in ("body", "tenant"):
+        if key in body and not isinstance(body[key], str):
+            return 400, {"error": f"{key} must be text"}
+    if "priority" in body and not priority_ok(body["priority"]):
+        return 400, {"error": "priority must be 0..9"}
+    if "triage" in body and not isinstance(body["triage"], bool):
+        return 400, {"error": "triage must be true or false"}
+    agent, assignee = target(body.get("assignee"))
+    if agent is None:
+        return 400, {"error": assignee}
+    if not MOVE_TOKEN:
+        return 503, {"error": "creating tasks is not configured (no KANBAN_MOVE_TOKEN)"}
+    new = {"title": title.strip(), "assignee": assignee}
+    for key in ("body", "tenant"):
+        if body.get(key, "").strip():
+            new[key] = body[key].strip()
+    if body.get("priority"):
+        new["priority"] = body["priority"]
+    if body.get("triage"):
+        new["triage"] = True
+    status, payload = intake(agent, "POST", "/tasks", MOVE_TOKEN, new)
+    if status is None:
+        return 502, {"error": payload}
+    if status not in (200, 201):
+        return status, {"error": refusal(payload, status)}
+    task = payload.get("task") or {}
+    return 200, {"ok": True, "agent": agent, "task": {k: task.get(k) for k in ("id", "status", "assignee")}}
+
+
+def refusal(payload, status):
+    detail = payload.get("detail") or payload.get("error") or f"HTTP {status}"
+    return detail if isinstance(detail, str) else json.dumps(detail)
+
+
+def update(agent, task_id, body):
+    """Change a card's assignee and/or priority: (status, payload). Another
+    board means a new task there and the old one archived."""
+    if agent not in AGENTS:
+        return 404, {"error": f"unknown agent {agent}"}
+    if not isinstance(body, dict) or not body or not set(body) <= {"assignee", "priority"}:
+        return 400, {"error": "fields: assignee, priority"}
+    if "priority" in body and not priority_ok(body["priority"]):
+        return 400, {"error": "priority must be 0..9"}
+    if not MOVE_TOKEN:
+        return 503, {"error": "changing tasks is not configured (no KANBAN_MOVE_TOKEN)"}
+    to_agent, assignee = (agent, None)
+    if "assignee" in body:
+        to_agent, assignee = target(body["assignee"])
+        if to_agent is None:
+            return 400, {"error": assignee}
+    if to_agent == agent:
+        patch = {k: v for k, v in (("assignee", assignee), ("priority", body.get("priority"))) if v is not None}
+        status, payload = intake(agent, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, patch)
+        if status is None:
+            return 502, {"error": payload}
+        if status != 200:
+            return status, {"error": refusal(payload, status)}
+        return 200, {"ok": True, "agent": agent, "task": {"id": task_id}}
+    # Another board: copy it there, then archive the original.
+    status, payload = intake(agent, "GET", f"/tasks/{task_id}", TOKEN)
+    if status is None:
+        return 502, {"error": payload}
+    if status != 200:
+        return status, {"error": refusal(payload, status)}
+    old = payload.get("task") or {}
+    new = {"title": old.get("title") or task_id, "assignee": assignee,
+           "idempotency_key": f"move:{agent}/{task_id}"}
+    if old.get("body"):
+        new["body"] = old["body"]
+    if old.get("tenant"):
+        new["tenant"] = old["tenant"]
+    priority = body.get("priority", old.get("priority"))
+    if priority:
+        new["priority"] = priority
+    status, payload = intake(to_agent, "POST", "/tasks", MOVE_TOKEN, new)
+    if status is None:
+        return 502, {"error": payload}
+    if status not in (200, 201):
+        return status, {"error": refusal(payload, status)}
+    task = payload.get("task") or {}
+    result = {"ok": True, "agent": to_agent, "task": {"id": task.get("id"), "status": task.get("status")},
+              "moved_from": f"{agent}/{task_id}"}
+    status, payload = intake(agent, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, {"status": "archived"})
+    if status != 200:
+        why = payload if status is None else refusal(payload, status)
+        result["warning"] = f"copied to {to_agent}, but the original on {agent} is still there: {why}"
+    return 200, result
+
+
 def merged():
     with ThreadPoolExecutor(max_workers=max(1, len(AGENTS))) as pool:
         results = list(pool.map(read_board, AGENTS))
@@ -130,8 +271,9 @@ def merged():
                         card[k] = card[k][:MAX_TEXT]
                 card["status"] = column["name"]
                 card["agent"] = agent
+                card["person"] = person_of(card["assignee"], agent)
                 tasks.append(card)
-    return {"agents": agents, "columns": columns, "tasks": tasks}
+    return {"agents": agents, "columns": columns, "tasks": tasks, "people_board": PEOPLE_BOARD or None}
 
 
 def session_state(session, workers, now):
@@ -233,15 +375,16 @@ class Handler(BaseHTTPRequestHandler):
         return origin is None or urllib.parse.urlsplit(origin).netloc == self.headers.get("Host", "")
 
     def do_POST(self):
-        match = MOVE_PATH.match(self.path)
-        if not match:
+        path = self.path.split("?", 1)[0]
+        move_match, task_match = MOVE_PATH.match(path), TASK_PATH.match(path)
+        if not (move_match or task_match or path == "/api/tasks"):
             self.send(404, "application/json", b'{"error":"not found"}')
             return
         if not self.same_origin():
             self.send(403, "application/json", b'{"error":"cross-site request refused"}')
             return
         length = int(self.headers.get("Content-Length") or 0)
-        if not 0 < length <= 1024:
+        if not 0 < length <= 64 * 1024:
             self.send(400, "application/json", b'{"error":"body must be small JSON"}')
             return
         try:
@@ -249,10 +392,19 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self.send(400, "application/json", b'{"error":"invalid JSON"}')
             return
-        agent, task_id = match.groups()
-        status, payload = move(agent, task_id, body)
         who = me(self.headers.get("Authorization", "")).get("username") or "?"
-        print(f"move {agent}/{task_id} -> {body.get('status') if isinstance(body, dict) else '?'} by {who}: {status}", flush=True)
+        if move_match:
+            agent, task_id = move_match.groups()
+            status, payload = move(agent, task_id, body)
+            print(f"move {agent}/{task_id} -> {body.get('status') if isinstance(body, dict) else '?'} by {who}: {status}", flush=True)
+        elif task_match:
+            agent, task_id = task_match.groups()
+            status, payload = update(agent, task_id, body)
+            print(f"update {agent}/{task_id} {sorted(body) if isinstance(body, dict) else '?'} by {who}: {status}"
+                  f"{' -> ' + payload['agent'] + '/' + str(payload['task']['id']) if status == 200 else ''}", flush=True)
+        else:
+            status, payload = create(body)
+            print(f"create on {payload.get('agent', '?')} by {who}: {status}", flush=True)
         self.send(status, "application/json", json.dumps(payload).encode())
 
     def static(self, name, cache):

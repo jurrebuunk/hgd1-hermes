@@ -48,6 +48,9 @@ spec:
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
+            # People's tasks live on this agent's board, assigned to their
+            # username; it never starts them and keeps track of them.
+            - { name: PEOPLE_BOARD, value: bitch }
             - name: KANBAN_READ_TOKEN
               valueFrom: { secretKeyRef: { name: kanban-board, key: KANBAN_READ_TOKEN } }
             # Moves cards between columns (status only), through each intake.

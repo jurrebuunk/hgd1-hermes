@@ -11,6 +11,7 @@ import {
   Dialog,
   FlatworkRoot,
   Icon,
+  Input,
   Progress,
   SegmentedControl,
   Select,
@@ -23,6 +24,19 @@ import {
 } from "@flatwork-ui/react";
 import { SessionsPage, workingCount, type SessionsData } from "./Sessions";
 import { AgentAvatar, age, initials, useNarrow, useRoute, when } from "./shared";
+import {
+  AssigneeLabel,
+  AssigneeSelect,
+  NewTaskDialog,
+  OTHER,
+  PRIORITIES,
+  PersonAvatar,
+  assigneeOf,
+  usernameOk,
+  type Assignee,
+  type CreateFn,
+  type Directory,
+} from "./Assign";
 
 // GET /api/board (board.py): every agent's board, merged.
 type Agent = { name: string; ok: boolean; error: string | null };
@@ -42,8 +56,10 @@ type Task = {
   comment_count: number | null;
   progress: { done: number; total: number } | null;
   warnings: { count: number } | null;
+  // The person it's for (a username), or null when it's the agent's own.
+  person: string | null;
 };
-type Board = { agents: Agent[]; columns: string[]; tasks: Task[] };
+type Board = { agents: Agent[]; columns: string[]; tasks: Task[]; people_board?: string | null };
 // GET /api/me (board.py, from the Keycloak ID token): who is signed in.
 type User = { name: string; username: string; email: string; picture: string };
 
@@ -54,6 +70,8 @@ const SESSIONS_REFRESH_MS = 30000;
 type MoveFn = (task: Task, status: string) => Promise<string | null>;
 // Removes a card from the board; resolves to the refusal, or null when it's gone.
 type RemoveFn = (task: Task) => Promise<string | null>;
+// Changes a card's assignee or priority; resolves to the refusal, or null.
+type UpdateFn = (task: Task, change: { assignee?: Assignee; priority?: number }) => Promise<string | null>;
 // Columns a card can be moved to (board.py and the intake allow the same).
 // Not running (only an agent's dispatcher claims) or scheduled (needs a time).
 const MOVABLE = new Set(["triage", "todo", "ready", "review", "blocked", "done"]);
@@ -116,6 +134,7 @@ function saveMode(m: string) {
 function TaskCard({
   task,
   agentIndex,
+  me,
   onOpen,
   onDrag,
   moving,
@@ -123,6 +142,7 @@ function TaskCard({
 }: {
   task: Task;
   agentIndex: number;
+  me: { username: string; picture: string };
   onOpen: () => void;
   onDrag: (task: Task | null) => void;
   moving: boolean;
@@ -165,8 +185,14 @@ function TaskCard({
         </div>
       )}
       <div className="board-card-foot">
-        <AgentAvatar agent={task.agent} index={agentIndex} />
-        <span className="board-agent">{task.agent}</span>
+        {task.person ? (
+          <PersonAvatar name={task.person} picture={task.person === me.username ? me.picture : undefined} />
+        ) : (
+          <AgentAvatar agent={task.agent} index={agentIndex} />
+        )}
+        <span className="board-agent">
+          <AssigneeLabel person={task.person} agent={task.agent} me={me.username} />
+        </span>
         {task.tenant && <span className="fw-t-mono fw-t-muted board-tiny">#{task.tenant}</span>}
         <span className="fw-t-mono fw-t-muted board-tiny board-card-meta">
           {(task.warnings?.count ?? 0) > 0 && (
@@ -238,19 +264,134 @@ function StatusPicker({
   );
 }
 
+// Who the task is for, as a picker: another agent (or a person, when it's an
+// agent's own task on another board) means a new task there; the dialog says so.
+function AssigneePicker({ task, dir, onUpdate }: { task: Task; dir: Directory; onUpdate: UpdateFn }) {
+  const current = task.person ? `person:${task.person}` : `agent:${task.agent}`;
+  const [value, setValue] = useState(current);
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setValue(current);
+    setOther("");
+    setError(null);
+  }, [task.agent, task.id, current]);
+  const save = async (to: Assignee) => {
+    setBusy(true);
+    setError(null);
+    const err = await onUpdate(task, { assignee: to });
+    setBusy(false);
+    if (err) {
+      setValue(current);
+      setError(err);
+    }
+  };
+  const target = value === OTHER ? null : assigneeOf(value);
+  const board = (a: Assignee) => (a.kind === "agent" ? a.name : dir.peopleBoard);
+  const moves = target && board(target) !== task.agent;
+  return (
+    <div className="board-status">
+      <AssigneeSelect
+        dir={{ ...dir, people: task.person ? [...dir.people, task.person] : dir.people }}
+        value={value}
+        disabled={busy}
+        label="Assignee"
+        onChange={(next) => {
+          setValue(next);
+          const to = assigneeOf(next);
+          // Same board: right away. Another board asks first (below).
+          if (to && next !== current && board(to) === task.agent) save(to);
+        }}
+      />
+      {value === OTHER && (
+        <div className="board-status-row">
+          <Input mono aria-label="Username" placeholder="username" value={other} onChange={(e) => setOther(e.target.value.trim())} />
+          <Button size="sm" disabled={!usernameOk(other) || busy} onClick={() => save({ kind: "person", name: other })}>
+            Assign
+          </Button>
+        </div>
+      )}
+      {moves && target && value !== current && (
+        <Alert tone="warning" title={`Move to ${board(target)}'s board?`}>
+          {board(target)} gets a new task with the same title, description, tag and priority, and this one is archived
+          on {task.agent}'s board.
+          {task.status === "running" ? ` ${task.agent} stops working on it.` : ""}
+          <span className="board-status-row">
+            <Button size="sm" loading={busy} onClick={() => save(target)}>
+              Move it
+            </Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setValue(current)}>
+              Cancel
+            </Button>
+          </span>
+        </Alert>
+      )}
+      {error && (
+        <Alert tone="error" title="Couldn't change the assignee" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+function PriorityPicker({ task, onUpdate }: { task: Task; onUpdate: UpdateFn }) {
+  const [value, setValue] = useState(task.priority ?? 0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setValue(task.priority ?? 0), [task.agent, task.id, task.priority]);
+  const known = PRIORITIES.some(([v]) => v === value) ? PRIORITIES : [...PRIORITIES, [value, `P${value}`] as [number, string]];
+  return (
+    <div className="board-status">
+      <Select
+        aria-label="Priority"
+        value={value}
+        disabled={busy}
+        onChange={async (e) => {
+          const next = Number(e.target.value);
+          const before = value;
+          setValue(next);
+          setBusy(true);
+          setError(null);
+          const err = await onUpdate(task, { priority: next });
+          setBusy(false);
+          if (err) {
+            setValue(before);
+            setError(err);
+          }
+        }}
+      >
+        {known.map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </Select>
+      {error && (
+        <Alert tone="error" title="Couldn't change the priority" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+    </div>
+  );
+}
+
 function TaskDialog({
   task,
-  agentIndex,
   columns,
+  dir,
   onMove,
   onRemove,
+  onUpdate,
   onClose,
 }: {
   task: Task | null;
-  agentIndex: number;
   columns: string[];
+  dir: Directory;
   onMove: MoveFn;
   onRemove: RemoveFn;
+  onUpdate: UpdateFn;
   onClose: () => void;
 }) {
   const [refused, setRefused] = useState<string | null>(null);
@@ -303,17 +444,10 @@ function TaskDialog({
           term: "Status",
           value: <StatusPicker task={task} columns={columns} onMove={onMove} onRefused={setRefused} />,
         },
-        {
-          term: "Assignee",
-          value: (
-            <span className="board-assignee">
-              <AgentAvatar agent={task.agent} index={agentIndex} />
-              {task.assignee && task.assignee !== "default" ? `${task.agent} (profile ${task.assignee})` : task.agent}
-            </span>
-          ),
-        },
-        ...(task.tenant ? [{ term: "Tenant", value: task.tenant, mono: true }] : []),
-        ...((task.priority ?? 0) > 0 ? [{ term: "Priority", value: `P${task.priority}` }] : []),
+        { term: "Assignee", value: <AssigneePicker task={task} dir={dir} onUpdate={onUpdate} /> },
+        { term: "Priority", value: <PriorityPicker task={task} onUpdate={onUpdate} /> },
+        ...(task.person ? [{ term: "Kept by", value: task.agent }] : []),
+        ...(task.tenant ? [{ term: "Tag", value: task.tenant, mono: true }] : []),
         ...(task.created_at ? [{ term: "Created", value: when(task.created_at) }] : []),
         ...(task.started_at ? [{ term: "Started", value: when(task.started_at) }] : []),
         ...(task.completed_at ? [{ term: "Completed", value: when(task.completed_at) }] : []),
@@ -324,7 +458,7 @@ function TaskDialog({
       open={task !== null}
       onClose={onClose}
       title={task?.title || "(untitled)"}
-      subtitle={task ? `${task.agent} · ${task.id}` : undefined}
+      subtitle={task ? `${task.agent}'s board · ${task.id}` : undefined}
       footer={footer}
     >
       {task && (
@@ -370,7 +504,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<Date | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  // "all", "person:<username>" or "agent:<name>".
   const [filter, setFilter] = useState("all");
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
   const [dragging, setDragging] = useState<Task | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -529,6 +666,67 @@ export function App() {
     [refresh],
   );
 
+  const postJson = async (url: string, body: unknown) => {
+    const r = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.redirected || r.status === 401) {
+      location.reload();
+      throw new Error("signed out");
+    }
+    const payload = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(payload.error || `HTTP ${r.status}`);
+    return payload;
+  };
+
+  // Assignee or priority. On another board the task is new there: the
+  // dialog closes and a notice says where it went.
+  const updateTask: UpdateFn = useCallback(
+    async (task, change) => {
+      try {
+        const res = await postJson(`api/tasks/${encodeURIComponent(task.agent)}/${encodeURIComponent(task.id)}`, change);
+        if (res.agent !== task.agent) {
+          setOpen(null);
+          setRemoved((gone) => new Map(gone).set(taskKey(task), performance.now()));
+          setNotice(
+            `${task.title || task.id} moved to ${res.agent}'s board as ${res.task?.id}.` + (res.warning ? ` ${res.warning}` : ""),
+          );
+        } else {
+          const person = change.assignee ? (change.assignee.kind === "person" ? change.assignee.name : null) : task.person;
+          const priority = change.priority ?? task.priority;
+          const patch = (t: Task) => (t.agent === task.agent && t.id === task.id ? { ...t, person, priority } : t);
+          setBoard((b) => (b ? { ...b, tasks: b.tasks.map(patch) } : b));
+          setOpen((o) => (o ? patch(o) : o));
+        }
+        refresh();
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [refresh],
+  );
+
+  const createTask: CreateFn = useCallback(
+    async (task) => {
+      try {
+        const res = await postJson("api/tasks", task);
+        setCreating(false);
+        setNotice(`Created ${res.task?.id} on ${res.agent}'s board.`);
+        refresh();
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [refresh],
+  );
+
   const agentIndex = useMemo(() => {
     const m = new Map<string, number>();
     board?.agents.forEach((a, i) => m.set(a.name, i));
@@ -537,9 +735,24 @@ export function App() {
 
   const agents = board?.agents ?? [];
   const tasks = (board?.tasks ?? []).filter((t) => !removed.has(taskKey(t)));
-  const openCount = (agent: string) =>
-    tasks.filter((t) => t.status !== "done" && (agent === "all" || t.agent === agent)).length;
-  const visible = tasks.filter((t) => filter === "all" || t.agent === filter);
+  const me = { username: user?.username ?? "", picture: user?.picture ?? "" };
+  const peopleBoard = board?.people_board ?? null;
+  const dir: Directory = {
+    me: me.username,
+    people: [...new Set(tasks.map((t) => t.person).filter((p): p is string => !!p))].sort(),
+    agents: agents.map((a) => a.name),
+    peopleBoard,
+  };
+  const matches = (t: Task, f: string) =>
+    f === "all" || (f.startsWith("person:") ? t.person === f.slice(7) : !t.person && t.agent === f.slice(6));
+  const openCount = (f: string) => tasks.filter((t) => t.status !== "done" && matches(t, f)).length;
+  const visible = tasks.filter((t) => matches(t, filter));
+  const filterPeople = peopleBoard ? [...new Set([me.username, ...dir.people].filter(Boolean))] : [];
+  const filterOptions = [
+    { value: "all", name: "Everyone" },
+    ...filterPeople.map((p) => ({ value: `person:${p}`, name: p === me.username ? "Me" : p })),
+    ...agents.map((a) => ({ value: `agent:${a.name}`, name: a.name })),
+  ].map((o) => ({ ...o, count: openCount(o.value) }));
   const down = agents.filter((a) => !a.ok);
   const userName = user?.name || user?.username || user?.email || "";
   const columns = board?.columns ?? [];
@@ -559,6 +772,7 @@ export function App() {
       key={`${t.agent}/${t.id}`}
       task={t}
       agentIndex={agentIndex.get(t.agent) ?? 0}
+      me={me}
       onOpen={() => setOpen(t)}
       onDrag={setDragging}
       moving={moving.has(`${t.agent}/${t.id}`)}
@@ -585,6 +799,11 @@ export function App() {
         navLabel="Pages"
         end={
           <div className="board-nav-end">
+            {!narrow && agents.length > 0 && (
+              <Button leadingIcon={<Icon name="add" />} onClick={() => setCreating(true)}>
+                New task
+              </Button>
+            )}
             <span className="fw-t-mono fw-t-muted board-small board-hide-narrow">
               {agents.length} {agents.length === 1 ? "agent" : "agents"}
               {updated && ` · updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
@@ -621,33 +840,36 @@ export function App() {
         <div className="board-head">
           {narrow ? (
             <div className="board-head-mobile">
-              <h1 className="fw-t-title">Queue</h1>
+              <h1 className="fw-t-title">Board</h1>
               <span className="fw-t-mono fw-t-muted board-small">{openCount(filter)} open</span>
             </div>
           ) : (
             <div>
-              <h1 className="fw-t-title">Queue</h1>
+              <h1 className="fw-t-title">Board</h1>
               <p className="fw-t-caption">
-                Everything queued by {agents.length === 2 ? "both agents" : "all agents"} · sorted by priority, then
-                oldest first · drag a card to another column, or change its status or remove it in the card
+                Work for people and agents · round avatars are people, square ones agents · drag a card to another
+                column, or open it to change who it's for
               </p>
             </div>
           )}
-          {agents.length > 0 && (
-            <SegmentedControl
-              label="Filter by agent"
-              value={filter}
-              onValueChange={setFilter}
-              className="board-agent-filter"
-              options={[
-                { value: "all", label: <FilterLabel name={narrow ? "All" : "All agents"} count={openCount("all")} /> },
-                ...agents.map((a) => ({
-                  value: a.name,
-                  label: <FilterLabel name={a.name} count={openCount(a.name)} />,
-                })),
-              ]}
-            />
-          )}
+          {agents.length > 0 &&
+            (narrow ? (
+              <Select aria-label="Assigned to" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                {filterOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.name} ({o.count})
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <SegmentedControl
+                label="Assigned to"
+                value={filter}
+                onValueChange={setFilter}
+                className="board-agent-filter"
+                options={filterOptions.map((o) => ({ value: o.value, label: <FilterLabel name={o.name} count={o.count} /> }))}
+              />
+            ))}
         </div>
 
         {error && (
@@ -658,6 +880,11 @@ export function App() {
         {moveError && (
           <Alert tone="error" title="Move refused" onDismiss={() => setMoveError(null)}>
             {moveError}
+          </Alert>
+        )}
+        {notice && (
+          <Alert tone="success" onDismiss={() => setNotice(null)}>
+            {notice}
           </Alert>
         )}
         {down.length > 0 && (
@@ -753,14 +980,22 @@ export function App() {
         </nav>
       )}
 
+      {narrow && route === "board" && agents.length > 0 && (
+        <Button className="board-fab" iconOnly aria-label="New task" onClick={() => setCreating(true)}>
+          <Icon name="add" />
+        </Button>
+      )}
+
       <TaskDialog
         task={open}
-        agentIndex={open ? (agentIndex.get(open.agent) ?? 0) : 0}
         columns={columns}
+        dir={dir}
         onMove={moveTask}
         onRemove={removeTask}
+        onUpdate={updateTask}
         onClose={() => setOpen(null)}
       />
+      <NewTaskDialog open={creating} dir={dir} onCreate={createTask} onClose={() => setCreating(false)} />
     </FlatworkRoot>
   );
 }
