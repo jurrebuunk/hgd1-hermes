@@ -108,15 +108,12 @@ spec:
         # The page (board/web) and every agent's board through its kanban
         # intake (read-only token; moves with the move token). Built from board/ by board-image.yml.
         - name: board
-          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.7.1@sha256:0c88698a1004e8a2cfaeae40ea70c9e751d4556f7ae99e235a322c731ee7e370
+          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.8.0@sha256:adbdede84a8ede79c435f411ec674402b182fa526b5244f42cdbf6e1e6ebae8e
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
             # People's own boards (SQLite, board/people.py): restored and
             # backed up to S3 by the restore and backup containers above.
-            # 0.7.x only (kept people's tasks on bitch's board); remove when
-            # 0.8.0 is pinned, which uses PEOPLE_DB below.
-            - { name: PEOPLE_BOARD, value: bitch }
             - { name: PEOPLE_DB, value: /data/people.db }
             - { name: PEOPLE_SNAPSHOT, value: /data/snap/people.db }
             # Agents with agent-board (bitch) manage people's boards here.
