@@ -3,7 +3,7 @@
 // away, with an Undo; a new assignee on another board asks first.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Avatar, Button, Drawer, Icon, Popover, type IconName } from "@flatwork-ui/react";
-import { PersonAvatar, personLabel, usernameOk, type Assignee, type Directory } from "./Assign";
+import { PersonAvatar, boardText, personLabel, usernameOk, type Assignee, type Directory } from "./Assign";
 import { AGENT_STYLES, age, when } from "./shared";
 
 export type PanelTask = {
@@ -60,12 +60,12 @@ export function AgentMark({ agent, index }: { agent: string; index: number }) {
 type Choice = { assignee: Assignee; label: string; sub: string; board: string };
 
 export function choicesFor(dir: Directory, extraPeople: string[] = []): { people: Choice[]; agents: Choice[] } {
-  const people = dir.peopleBoard
+  const people = dir.peopleOn
     ? [...new Set([dir.me, ...dir.people, ...extraPeople].filter(Boolean))].map((p) => ({
         assignee: { kind: "person" as const, name: p },
         label: personLabel(p, dir.me),
-        sub: `kept by ${dir.peopleBoard}`,
-        board: dir.peopleBoard!,
+        sub: boardText(p, p, dir.me),
+        board: p,
       }))
     : [];
   const agents = dir.agents.map((a) => ({
@@ -109,8 +109,8 @@ export function AssigneeList({
   const q = query.trim().toLowerCase();
   const match = (c: Choice) => !q || c.assignee.name.includes(q) || c.label.toLowerCase().includes(q);
   const typed =
-    dir.peopleBoard && usernameOk(q) && !people.some((c) => c.assignee.name === q) && !agents.some((c) => c.assignee.name === q)
-      ? { assignee: { kind: "person" as const, name: q }, label: q, sub: `kept by ${dir.peopleBoard}`, board: dir.peopleBoard }
+    dir.peopleOn && usernameOk(q) && !people.some((c) => c.assignee.name === q) && !agents.some((c) => c.assignee.name === q)
+      ? { assignee: { kind: "person" as const, name: q }, label: q, sub: "a new board", board: q }
       : null;
   const groups: Array<[string, Choice[]]> = [
     ["People", [...people.filter(match), ...(typed ? [typed] : [])]],
@@ -154,7 +154,7 @@ export function AssigneeList({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Find a person or agent, or type a username"
-            placeholder={dir.peopleBoard ? "Find, or type a username…" : "Find an agent…"}
+            placeholder={dir.peopleOn ? "Find, or type a username…" : "Find an agent…"}
             autoFocus
           />
         </label>
@@ -309,7 +309,8 @@ export function TaskPanel({
   if (!task) return <Drawer open={false} onClose={onClose} title="" />;
 
   const who: Assignee = task.person ? { kind: "person", name: task.person } : { kind: "agent", name: task.agent };
-  const boardOf = (a: Assignee) => (a.kind === "agent" ? a.name : (dir.peopleBoard ?? ""));
+  const boardOf = (a: Assignee) => a.name;
+  const boardTitle = (a: Assignee) => (a.kind === "person" && a.name === dir.me ? "your board" : `${a.name}'s board`);
   const statuses = columns.includes(task.status) ? columns : [task.status, ...columns];
   const status = statusInfo(task.status);
   const priority = task.priority ?? 0;
@@ -384,7 +385,7 @@ export function TaskPanel({
   };
 
   const whoLabel = who.kind === "person" ? personLabel(who.name, dir.me) : who.name;
-  const whoSub = who.kind === "person" ? `kept by ${task.agent}` : "agent";
+  const whoSub = who.kind === "person" ? boardText(task.agent, who.name, dir.me) : "agent";
 
   const moveConfirm = pending && (
     <div className="panel-confirm">
@@ -393,10 +394,10 @@ export function TaskPanel({
         <Icon name="arrow_forward" size={18} />
         <WhoAvatar who={pending} dir={dir} picture={picture} />
       </div>
-      <h3 className="panel-confirm-title">Move to {boardOf(pending)}'s board?</h3>
+      <h3 className="panel-confirm-title">Move to {boardTitle(pending)}?</h3>
       <p className="fw-t-body panel-confirm-text">
-        {boardOf(pending)} gets this task{pending.kind === "person" ? ` for ${pending.name}` : ""} with the same title,
-        description, tag and priority. This one is archived on {task.agent}'s board, and its id changes.
+        It moves to {boardTitle(pending)} with the same title, description, tag and priority. This one is archived
+        on {task.agent}'s board, and its id changes.
       </p>
       {task.status === "running" && (
         <Alert tone="warning">{task.agent} is working on it and stops.</Alert>

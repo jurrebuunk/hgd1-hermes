@@ -5,12 +5,15 @@ resources:
   - namespace.yaml
   - secrets.sops.yaml
   - kanban-move.sops.yaml
+  - kanban-peer.sops.yaml
+  - s3-credentials.sops.yaml
   - deployment.yaml
   - service.yaml
   - ingress.yaml
   - networkpolicy.yaml
 components:
   - ../../components/egress/default
+  - ../../components/egress/s3   # backups of people's boards to s3.lan.buunk.org
 configMapGenerator:
   - name: kanban-board
     files: [oauth2-proxy.cfg]

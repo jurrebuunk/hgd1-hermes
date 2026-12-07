@@ -1,4 +1,5 @@
-# Only the internal Traefik (WARP) reaches OAuth2 Proxy.
+# Only the internal Traefik (WARP) reaches OAuth2 Proxy; only agents that
+# manage boards (bitch, ../shared/agent-boards) reach people's boards.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,3 +12,9 @@ spec:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: traefik-internal }
       ports: [{ protocol: TCP, port: 4180 }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { app.kubernetes.io/part-of: hermes }
+          podSelector:
+            matchLabels: { app: hermes, hermes.buunk.org/board-manager: "true" }
+      ports: [{ protocol: TCP, port: 8651 }]

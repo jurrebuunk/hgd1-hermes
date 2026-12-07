@@ -32,7 +32,7 @@ export function NewTaskDialog({
   onClose: () => void;
 }) {
   const first: Assignee | null =
-    dir.peopleBoard && dir.me ? { kind: "person", name: dir.me } : dir.agents[0] ? { kind: "agent", name: dir.agents[0] } : null;
+    dir.peopleOn && dir.me ? { kind: "person", name: dir.me } : dir.agents[0] ? { kind: "agent", name: dir.agents[0] } : null;
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [who, setWho] = useState<Assignee | null>(first);
@@ -66,7 +66,9 @@ export function NewTaskDialog({
       ? start === "ready"
         ? `${who.name} starts on it as soon as it's created.`
         : `Goes on ${who.name}'s board in ${statusInfo(start).name}.`
-      : `Goes on ${dir.peopleBoard}'s board for ${who.name}. No agent starts it.`;
+      : who.name === dir.me
+        ? "Goes on your board. No agent starts it."
+        : `Goes on ${who.name}'s board. No agent starts it.`;
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();

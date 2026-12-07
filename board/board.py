@@ -24,19 +24,30 @@ built into DIST. See README.md.
                    assignee on another board is a new task there (same title,
                    body, tag, priority) and the old one archived
 
-People are anyone assigned who isn't an agent: their tasks live on
-PEOPLE_BOARD's board, assigned to their username, and no agent starts them.
+People are anyone assigned who isn't an agent. Each person has their own
+board, kept here in SQLite (people.py, PEOPLE_DB) and answering like an
+agent's kanban intake: every request for a board that isn't an agent's goes
+to it. Agents that manage boards (bitch) reach the same boards on the peer
+port (PEER_LISTEN_PORT) with the shared peer token, as with agent-board.
+
+  python3 board.py migrate-people <agent>   moves people's tasks from that
+                                            agent's board to their own boards
   GET /healthz     liveness
 """
 import base64
+import hmac
 import http.client
 import json
 import mimetypes
 import os
 import re
+import sys
+import threading
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+
+import people
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = int(os.environ.get("LISTEN_PORT", "8080"))
@@ -47,8 +58,13 @@ MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
 MOVE_TO = {"triage", "todo", "ready", "review", "blocked", "done", "archived"}
 MOVE_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})/status$")
 TASK_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})$")
-# The agent whose board keeps people's tasks (bitch); none: no people.
-PEOPLE_BOARD = os.environ.get("PEOPLE_BOARD", "")
+# People's boards: the database and the snapshot the backup sidecar uploads.
+PEOPLE_DB = os.environ.get("PEOPLE_DB", "")
+STORE = people.Store(PEOPLE_DB, os.environ.get("PEOPLE_SNAPSHOT") or None) if PEOPLE_DB else None
+# Agents with agent-board reach people's boards here, with the peer token.
+PEER_LISTEN = int(os.environ.get("PEER_LISTEN_PORT", "0"))
+PEER_TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
+PEER_PATH = re.compile(r"^/people/([a-z0-9][a-z0-9._-]{0,63})(/.*)$")
 # A person's Keycloak username, as Hermes stores it in assignee.
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 # What an agent's own tasks carry as assignee (its profile).
@@ -79,8 +95,23 @@ WORKING_SECONDS = 90
 WORKER_MATCH_SECONDS = 600
 
 
+def is_person(name):
+    """A person's board: a username, not an agent, with people's boards on."""
+    return bool(STORE) and isinstance(name, str) and bool(USERNAME.match(name)) \
+        and name not in AGENTS and name != "default"
+
+
+def known(name):
+    return name in AGENTS or is_person(name)
+
+
 def intake(agent, method, path, token, body=None):
-    """(status, payload) from the agent's kanban intake, or (None, error)."""
+    """(status, payload) from the agent's kanban intake, or (None, error).
+    A person's board answers the same requests from the people store."""
+    if agent not in AGENTS:
+        if is_person(agent):
+            return STORE.handle(agent, method, path, body, created_by="board")
+        return None, f"unknown board {agent}"
     url = urllib.parse.urlsplit(AGENT_URL.format(agent=agent))
     conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=10)
     headers = {"Authorization": f"Bearer {token}"}
@@ -113,7 +144,7 @@ def read_board(agent):
 
 def move(agent, task_id, body):
     """Move a card: (status, payload) for the page."""
-    if agent not in AGENTS:
+    if not known(agent):
         return 404, {"error": f"unknown agent {agent}"}
     if not isinstance(body, dict) or set(body) != {"status"} or body["status"] not in MOVE_TO:
         return 400, {"error": f"status must be one of {', '.join(sorted(MOVE_TO))}"}
@@ -131,6 +162,8 @@ def move(agent, task_id, body):
 
 def person_of(task_assignee, agent):
     """The person a card is for, or None when it's the agent's own."""
+    if is_person(agent):
+        return agent
     if task_assignee in AGENT_ASSIGNEES or task_assignee == agent or task_assignee in AGENTS:
         return None
     return task_assignee
@@ -146,11 +179,11 @@ def target(assignee):
             return None, f"unknown agent {name}"
         return name, "default"
     if kind == "person":
-        if not PEOPLE_BOARD:
-            return None, "people's tasks are not configured (no PEOPLE_BOARD)"
-        if not isinstance(name, str) or not USERNAME.match(name) or name in AGENTS or name == "default":
+        if not STORE:
+            return None, "people's boards are not configured (no PEOPLE_DB)"
+        if not is_person(name):
             return None, "a person is a lowercase username"
-        return PEOPLE_BOARD, name
+        return name, name
     return None, 'assignee kind must be "agent" or "person"'
 
 
@@ -215,7 +248,7 @@ def refusal(payload, status):
 def update(agent, task_id, body):
     """Change a card's assignee and/or priority: (status, payload). Another
     board means a new task there and the old one archived."""
-    if agent not in AGENTS:
+    if not known(agent):
         return 404, {"error": f"unknown agent {agent}"}
     if not isinstance(body, dict) or not body or not set(body) <= {"assignee", "priority"}:
         return 400, {"error": "fields: assignee, priority"}
@@ -273,12 +306,21 @@ def update(agent, task_id, body):
     return 200, result
 
 
+# Columns in this order on the page; anything new from Hermes comes after.
+COLUMN_ORDER = ["triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done"]
+
+
 def merged():
-    with ThreadPoolExecutor(max_workers=max(1, len(AGENTS))) as pool:
-        results = list(pool.map(read_board, AGENTS))
-    agents, columns, tasks = [], [], []
+    boards = AGENTS + [p for p in (STORE.boards() if STORE else []) if is_person(p)]
+    with ThreadPoolExecutor(max_workers=max(1, len(boards))) as pool:
+        results = list(pool.map(read_board, boards))
+    agents, people_boards, columns, tasks = [], [], [], []
     for agent, board, error in results:
-        agents.append({"name": agent, "ok": error is None, "error": error})
+        person_board = agent not in AGENTS
+        if person_board:
+            people_boards.append(agent)
+        else:
+            agents.append({"name": agent, "ok": error is None, "error": error})
         for column in (board or {}).get("columns", []):
             if column["name"] in HIDDEN:
                 continue
@@ -291,9 +333,38 @@ def merged():
                         card[k] = card[k][:MAX_TEXT]
                 card["status"] = column["name"]
                 card["agent"] = agent
+                card["board_kind"] = "person" if person_board else "agent"
                 card["person"] = person_of(card["assignee"], agent)
                 tasks.append(card)
-    return {"agents": agents, "columns": columns, "tasks": tasks, "people_board": PEOPLE_BOARD or None}
+    columns.sort(key=lambda c: COLUMN_ORDER.index(c) if c in COLUMN_ORDER else len(COLUMN_ORDER))
+    return {"agents": agents, "people_boards": people_boards, "columns": columns, "tasks": tasks,
+            "people": bool(STORE)}
+
+
+def migrate_people(agent):
+    """Move people's tasks off an agent's board (where 0.7 kept them) onto
+    their own boards: copy each (same title, body, tag, priority, status,
+    created time), then archive the original. Safe to run again."""
+    status, payload = intake(agent, "GET", "/board", TOKEN)
+    if status != 200:
+        raise SystemExit(f"{agent}: {payload}")
+    moved = 0
+    for column in payload.get("columns", []):
+        for task in column.get("tasks", []):
+            person = person_of(task.get("assignee"), agent)
+            if not person or column["name"] in HIDDEN:
+                continue
+            state = column["name"] if column["name"] in people.STATUSES else "ready"
+            copy = STORE.create(person, {
+                "title": task.get("title") or task["id"], "body": task.get("body"), "tenant": task.get("tenant"),
+                "priority": task.get("priority") or 0, "assignee": person, "status": state,
+                "idempotency_key": f"migrate:{agent}/{task['id']}",
+            }, created_by=f"migrated from {agent}", created_at=task.get("created_at"))
+            status, result = intake(agent, "PATCH", f"/tasks/{task['id']}", MOVE_TOKEN, {"status": "archived"})
+            note = "archived" if status == 200 else f"NOT archived: {result}"
+            print(f"{agent}/{task['id']} -> {person}/{copy['id']} ({state}); original {note}", flush=True)
+            moved += 1
+    print(f"moved {moved} task(s) from {agent}", flush=True)
 
 
 def session_state(session, workers, now):
@@ -459,6 +530,80 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, "application/json", b'{"error":"not found"}')
 
 
+class PeerHandler(BaseHTTPRequestHandler):
+    """People's boards for agents (agent-board), as an agent's intake:
+    /people/<name>/board, /tasks, /tasks/<id>; GET /people lists them."""
+    server_version = "kanban-board-people"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def reply(self, status, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authorized(self):
+        if not PEER_TOKEN or not STORE:
+            self.reply(503, {"error": "people's boards are not configured"})
+            return False
+        given = self.headers.get("Authorization", "").removeprefix("Bearer ").strip().encode()
+        if not hmac.compare_digest(given, PEER_TOKEN.encode()):
+            self.reply(401, {"error": "unauthorized"})
+            return False
+        return True
+
+    def handle_any(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/healthz":
+            self.reply(200, {"ok": True})
+            return
+        if not self.authorized():
+            return
+        if self.command == "GET" and path == "/people":
+            self.reply(200, {"people": [p for p in STORE.boards() if is_person(p)]})
+            return
+        match = PEER_PATH.match(path)
+        if not match or not is_person(match.group(1)):
+            self.reply(404, {"error": "not found (a person's board is /people/<username>/...)"})
+            return
+        body = None
+        if self.command in ("POST", "PATCH"):
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= people.MAX_TEXT * 2:
+                self.reply(400, {"error": "body must be JSON"})
+                return
+            try:
+                body = json.loads(self.rfile.read(length))
+            except ValueError:
+                self.reply(400, {"error": "invalid JSON"})
+                return
+        person, rest = match.groups()
+        status, payload = STORE.handle(person, self.command, rest, body, created_by="agent")
+        print(f"people {self.command} {person}{rest}: {status}", flush=True)
+        self.reply(status, payload)
+
+    do_GET = do_POST = do_PATCH = handle_any
+
+    def do_PUT(self):
+        self.reply(405, {"error": "method not allowed"})
+
+    do_DELETE = do_PUT
+
+
 if __name__ == "__main__":
-    print(f"kanban board on 127.0.0.1:{LISTEN} for agents: {' '.join(AGENTS) or '(none)'}", flush=True)
+    if sys.argv[1:2] == ["migrate-people"]:
+        if not STORE or len(sys.argv) != 3 or sys.argv[2] not in AGENTS:
+            raise SystemExit("usage: board.py migrate-people <agent> (with PEOPLE_DB set)")
+        migrate_people(sys.argv[2])
+        raise SystemExit(0)
+    if PEER_LISTEN:
+        peer = ThreadingHTTPServer(("0.0.0.0", PEER_LISTEN), PeerHandler)
+        threading.Thread(target=peer.serve_forever, daemon=True).start()
+        print(f"people's boards for agents on :{PEER_LISTEN}", flush=True)
+    print(f"kanban board on 127.0.0.1:{LISTEN} for agents: {' '.join(AGENTS) or '(none)'}"
+          f"{'' if STORE else ' (no PEOPLE_DB: no people boards)'}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", LISTEN), Handler).serve_forever()

@@ -6,3 +6,5 @@ spec:
   selector: { app: kanban-board }
   ports:
     - { name: http, port: 80, targetPort: http }
+    # People's boards for agents with agent-board (peer token).
+    - { name: people, port: 8651, targetPort: people }

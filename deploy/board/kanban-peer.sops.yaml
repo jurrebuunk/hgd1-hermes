@@ -1,0 +1,33 @@
+# KANBAN_PEER_TOKEN matches ../shared/kanban-peer.sops.yaml: agents with
+# agent-board (bitch) manage people's boards with it, as an agent's board.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: kanban-board-peer
+type: Opaque
+stringData:
+    KANBAN_PEER_TOKEN: ENC[AES256_GCM,data:j3L7BbhmGemQ3N0dUfLcp7ZqYcePnhv1MKhP27KAw2Oov6hOHhdUjItsaQ==,iv:lmfPmxzR+SE1/RmGSEqZY2pqmuYOke399EUGGwV+gNY=,tag:VT72Ln6zHszjflUabVRGBA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBhbE9YTUg0bms2c2RORlhl
+            T3JsMnloYUdQT0dnLythamNRc3Z4czRRampFCmhxK0Exa2dSZUxYQm9XM3lKQ2xZ
+            Qjg5TGVycTVFcGxCbjN0VjkyMmU5QVkKLS0tIFhjdDFvU2ttWU93aHZZRVB3RWtW
+            ZE9udVdtUjR1aXVqSjVWNktUTGZKTFUKxlhH3BALsMUppM6Gv/bLTwsTNVM37cXY
+            AKuxNL5up2KMeCv5DqYBKBuh12Heh4vW/cpklNXsbjZCvy5nYqOLug==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1fharluqqx8n8clz5an6qte8hgqrkawjz6sy23humd2awzr0vq5tsvv6xgf
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0YUxCTnFIOXFVanNIWW40
+            dDNoajY4Y3N0Q0xZVE93dlAxR3BzTXY2QVVrCjJVVDBwcEt4RVFra1N5bDZsZFVQ
+            Tm5xd09DR1N3Q29wQVhzNW9kQ2RPQ2MKLS0tIExGSzVmQXQ2bVA0Wkl2TXorOUZk
+            ZTc2T1Y2OGJ6M0ZOem90ZUdvR2NXUmcK8OvrmQqQvv+yGxjOIF93lk54RoCmqO14
+            t/5tl1YrnUuB1tOJDDua931ks2kXq/Cslka27Ug7Uwgz5xxnydKCUQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age14lsxk30xq82ywvkf4l8psk55a0tkls87qx3k6u0zllyjt9tpwawsdgycxx
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-07T14:24:17Z"
+    mac: ENC[AES256_GCM,data:snXfa4H4EzFTRxlXgFkH7NEST47hBbnr7+N0X4GR03kQQQ0WiADNXxOV3cGyUlpeF9cpSH9UyPUuoxjBJ3j/SlqxeKoe8Xwj4GHsuvOV4tGCpg74cUn+q/b5jXSBL+e1OxaDPnnOAeN72ZjU464eLxoF+iMSYQjX5eoIKzVT/eo=,iv:mROznhgtLydLsEmQ+/Pw+y1Eai16fCGdB9T3DZJeMoY=,tag:KJwvKItOx30JQHbFgy6MCw==,type:str]
+    version: 3.13.3
