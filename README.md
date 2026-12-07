@@ -75,7 +75,20 @@ peer port 8651 with the shared peer token (only pods with the
 Git: a board exists once someone has a task, and **New task** or a card's
 Assignee takes any username. Changing the assignee to another board copies
 the task there and archives the original. Round avatars are people, square
-ones agents. **Sessions** (`#/sessions`) lists
+ones agents. **Times:** a task can have one, set under **When** in its panel
+or in New task: **start at** (it waits in the Scheduled column, and the board
+moves it to Ready at that time, so an agent starts on it then) or **due by**
+(only on the calendar; the task stays where it is). Hermes stores no times,
+so the board keeps them in the same SQLite file as people's boards (table
+`schedule`, backed up with it); a ticker thread checks every 30 seconds and
+drops the times of archived tasks. Moving a waiting task by hand drops its
+start time. **Calendar** (`#/calendar`) shows the week (06–22, with an
+all-day row for due dates and anything outside those hours): start times, due
+dates, the agents' cron jobs (read from each intake's `GET /jobs`, expanded
+by the board's own small cron parser) and task runs; layers switch people,
+agents and recurring jobs on and off, and your tasks without a time can be
+dragged onto the week. Phones get a week strip and the day as a list.
+**Sessions** (`#/sessions`) lists
 every agent's sessions, metadata only, and which ones it is working in now
 (active in the last 90 s, or a running board task's worker); "Show older"
 pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,

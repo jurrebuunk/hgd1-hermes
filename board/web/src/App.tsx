@@ -22,6 +22,8 @@ import {
 import { TaskPanel } from "./TaskPanel";
 import { NewTaskDialog, type CreateFn } from "./NewTask";
 import { SessionsPage, workingCount, type SessionsData } from "./Sessions";
+import { CalendarPage } from "./Calendar";
+import { WhenChip, type Schedule, type When } from "./When";
 import { AgentAvatar, age, initials, useNarrow, useRoute, when } from "./shared";
 import {
   AssigneeLabel,
@@ -50,8 +52,18 @@ type Task = {
   warnings: { count: number } | null;
   // The person it's for (a username), or null when it's the agent's own.
   person: string | null;
+  // Its time, kept by the board: start at or due by.
+  schedule?: Schedule | null;
 };
-type Board = { agents: Agent[]; columns: string[]; tasks: Task[]; people?: boolean; people_boards?: string[] };
+type Board = {
+  agents: Agent[];
+  columns: string[];
+  tasks: Task[];
+  people?: boolean;
+  people_boards?: string[];
+  // The board keeps times (start at, due by).
+  times?: boolean;
+};
 // GET /api/me (board.py, from the Keycloak ID token): who is signed in.
 type User = { name: string; username: string; email: string; picture: string };
 
@@ -61,8 +73,12 @@ const SESSIONS_REFRESH_MS = 30000;
 // Changes a card's assignee or priority; resolves to the refusal, or null.
 type UpdateFn = (task: Task, change: { assignee?: Assignee; priority?: number }) => Promise<string | null>;
 // Columns a card can be moved to (board.py and the intake allow the same).
-// Not running (only an agent's dispatcher claims) or scheduled (needs a time).
+// Not running (only an agent's dispatcher claims) or scheduled (a time does
+// that: When in the task panel).
 const MOVABLE = new Set(["triage", "todo", "ready", "review", "blocked", "done"]);
+// Always shown when the board keeps times, between Todo and Ready, even before
+// an agent's board has a scheduled task.
+const SCHEDULED = "scheduled";
 // Removing a card archives it on its agent's board: Hermes keeps it (the
 // agent's `hermes kanban list --archived` still shows it), but leaves it off
 // the board.
@@ -162,6 +178,11 @@ function TaskCard({
         <Alert tone="error" icon={mobile ? <Icon name="block" size={16} /> : null} className="board-note">
           {note.length > 140 ? note.slice(0, 140) + "…" : note}
         </Alert>
+      )}
+      {task.schedule && (
+        <div className="board-card-when">
+          <WhenChip when={task.schedule} status={task.status} />
+        </div>
       )}
       {task.progress && task.progress.total > 0 && (
         <div className="board-progress">
@@ -414,12 +435,46 @@ export function App() {
     [refresh],
   );
 
+  // A card's time (or none): PUT or DELETE api/schedule. Start at parks it in
+  // Scheduled, which board.py does and the next read shows.
+  const [calendarVersion, setCalendarVersion] = useState(0);
+  const setWhen = useCallback(
+    async (task: { agent: string; id: string }, when: When | null): Promise<string | null> => {
+      try {
+        const r = await fetch(`api/schedule/${encodeURIComponent(task.agent)}/${encodeURIComponent(task.id)}`, {
+          method: when ? "PUT" : "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(when ?? {}),
+        });
+        if (r.redirected || r.status === 401) {
+          location.reload();
+          return null;
+        }
+        const payload = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(payload.error || `HTTP ${r.status}`);
+        const status: string | undefined = payload.task?.status;
+        const patch = (t: Task) =>
+          t.agent === task.agent && t.id === task.id ? { ...t, schedule: payload.schedule ?? null, status: status ?? t.status } : t;
+        setBoard((b) => (b ? { ...b, tasks: b.tasks.map(patch) } : b));
+        setOpen((o) => (o ? patch(o) : o));
+        setCalendarVersion((v) => v + 1);
+        refresh();
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    },
+    [refresh],
+  );
+
   const createTask: CreateFn = useCallback(
     async (task) => {
       try {
         const res = await postJson("api/tasks", task);
         setCreating(false);
-        setNotice(`Created ${res.task?.id} on ${res.agent}'s board.`);
+        setNotice(`Created ${res.task?.id} on ${res.agent}'s board.` + (res.warning ? ` ${res.warning}` : ""));
+        setCalendarVersion((v) => v + 1);
         refresh();
         return null;
       } catch (e) {
@@ -460,7 +515,14 @@ export function App() {
   ].map((o) => ({ ...o, count: openCount(o.value) }));
   const down = agents.filter((a) => !a.ok);
   const userName = user?.name || user?.username || user?.email || "";
-  const columns = board?.columns ?? [];
+  const columns = useMemo(() => {
+    const cols = board?.columns ?? [];
+    if (!board?.times && !cols.includes(SCHEDULED)) return cols;
+    const rest = cols.filter((c) => c !== SCHEDULED);
+    const at = rest.indexOf("ready");
+    return at < 0 ? [...rest, SCHEDULED] : [...rest.slice(0, at), SCHEDULED, ...rest.slice(at)];
+  }, [board]);
+  const timesOn = !!board?.times;
   const currentTab =
     tab && columns.includes(tab)
       ? tab
@@ -546,6 +608,20 @@ export function App() {
 
       {route === "sessions" ? (
         <SessionsPage data={sessions} error={sessionsError} agentIndex={agentIndex} narrow={narrow} />
+      ) : route === "calendar" ? (
+        <CalendarPage
+          me={me.username}
+          agents={agents.map((a) => a.name)}
+          agentIndex={agentIndex}
+          tasks={tasks}
+          narrow={narrow}
+          version={calendarVersion}
+          onOpenTask={(agent, id) => {
+            const t = tasks.find((x) => x.agent === agent && x.id === id);
+            if (t) setOpen(t);
+          }}
+          onSchedule={(t, w) => setWhen(t, w)}
+        />
       ) : (
 
       <main className="board-main">
@@ -692,7 +768,7 @@ export function App() {
         </nav>
       )}
 
-      {narrow && route === "board" && agents.length > 0 && (
+      {narrow && route !== "sessions" && agents.length > 0 && (
         <Button className="board-fab" iconOnly aria-label="New task" onClick={() => setCreating(true)}>
           <Icon name="add" />
         </Button>
@@ -707,20 +783,32 @@ export function App() {
         onMove={(t, status) => moveTask(t as Task, status)}
         onRemove={(t) => removeTask(t as Task)}
         onUpdate={(t, change) => updateTask(t as Task, change)}
+        onSetWhen={timesOn ? (t, w) => setWhen(t, w) : undefined}
         onClose={() => setOpen(null)}
       />
-      <NewTaskDialog open={creating} dir={dir} picture={me.picture} onCreate={createTask} onClose={() => setCreating(false)} />
+      <NewTaskDialog
+        open={creating}
+        dir={dir}
+        picture={me.picture}
+        times={timesOn}
+        onCreate={createTask}
+        onClose={() => setCreating(false)}
+      />
     </FlatworkRoot>
   );
 }
 
-// Board and Sessions, in the top bar or (on phones) the bottom tab bar.
+// Board, Calendar and Sessions, in the top bar or (on phones) the bottom tab bar.
 function PageLinks({ route, live, itemClass }: { route: string; live: number; itemClass?: string }) {
   return (
     <>
       <a className={itemClass} href="#/" aria-current={route === "board" ? "page" : undefined}>
         <Icon name="view_kanban" size={18} />
         Board
+      </a>
+      <a className={itemClass} href="#/calendar" aria-current={route === "calendar" ? "page" : undefined}>
+        <Icon name="calendar_month" size={18} />
+        Calendar
       </a>
       <a className={itemClass} href="#/sessions" aria-current={route === "sessions" ? "page" : undefined}>
         <Icon name="forum" size={18} />

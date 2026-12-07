@@ -14,6 +14,11 @@ agents' agent-board command treat jurre's board like bob's:
 Nobody runs a person's task, so there is no running column. After every
 change the database is copied to SNAPSHOT (SQLite's backup API, then an
 atomic rename), which the pod's backup sidecar syncs to S3.
+
+The same database keeps every task's time (agents' and people's alike, since
+Hermes stores none): the schedule table, one row per task, kind "at" (start
+at: the task waits in scheduled until then) or "due" (due by: only shown on
+the calendar). board.py owns what the rows mean; this only stores them.
 """
 import json
 import os
@@ -23,9 +28,8 @@ import sqlite3
 import threading
 import time
 
-# Scheduled joins with times (phase 4); until then a person's task can't be
-# parked there, as on an agent's board without a time.
-COLUMNS = ["triage", "todo", "ready", "blocked", "review", "done"]
+# Scheduled: parked until its start time (the board's ticker moves it to ready).
+COLUMNS = ["triage", "todo", "scheduled", "ready", "blocked", "review", "done"]
 STATUSES = set(COLUMNS) | {"archived"}
 CREATE_FIELDS = {
     "title", "body", "assignee", "tenant", "priority", "triage",
@@ -57,6 +61,19 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_board ON tasks (board, status);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_key ON tasks (board, idempotency_key)
     WHERE idempotency_key IS NOT NULL;
+-- A task's time, for any board (an agent's or a person's). fired_at: when
+-- the ticker moved an "at" task to ready, so it does that once.
+CREATE TABLE IF NOT EXISTS schedule (
+    board      TEXT NOT NULL,
+    task_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('at', 'due')),
+    start      INTEGER NOT NULL,
+    "end"      INTEGER,
+    created_by TEXT,
+    updated_at INTEGER NOT NULL,
+    fired_at   INTEGER,
+    PRIMARY KEY (board, task_id)
+);
 """
 
 
@@ -143,6 +160,67 @@ class Store:
             row = self.db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         self.save()
         return card(row)
+
+    # --- times (the schedule table) ---
+
+    def schedules(self, board=None):
+        """Every task's time, or one board's: [{board, task_id, kind, start, end, ...}]."""
+        with self.lock:
+            if board is None:
+                rows = self.db.execute("SELECT * FROM schedule ORDER BY start").fetchall()
+            else:
+                rows = self.db.execute("SELECT * FROM schedule WHERE board = ? ORDER BY start", (board,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def schedule_of(self, board, task_id):
+        with self.lock:
+            row = self.db.execute("SELECT * FROM schedule WHERE board = ? AND task_id = ?", (board, task_id)).fetchone()
+        return dict(row) if row else None
+
+    def set_schedule(self, board, task_id, kind, start, end=None, created_by=None):
+        """Set (or replace) a task's time; a new time fires again."""
+        with self.lock:
+            self.db.execute(
+                'INSERT INTO schedule (board, task_id, kind, start, "end", created_by, updated_at, fired_at)'
+                " VALUES (?, ?, ?, ?, ?, ?, ?, NULL)"
+                ' ON CONFLICT (board, task_id) DO UPDATE SET kind = excluded.kind, start = excluded.start,'
+                ' "end" = excluded."end", created_by = excluded.created_by, updated_at = excluded.updated_at,'
+                " fired_at = NULL",
+                (board, task_id, kind, int(start), None if end is None else int(end), created_by, int(time.time())))
+        self.save()
+        return self.schedule_of(board, task_id)
+
+    def drop_schedule(self, board, task_id):
+        """Remove a task's time: the row it had, or None."""
+        old = self.schedule_of(board, task_id)
+        if old:
+            with self.lock:
+                self.db.execute("DELETE FROM schedule WHERE board = ? AND task_id = ?", (board, task_id))
+            self.save()
+        return old
+
+    def fired(self, board, task_id, at=None, row=None):
+        """Mark a time fired; given the row that fired, only while it is
+        still that row (not one set since). Whether it marked it."""
+        sql = "UPDATE schedule SET fired_at = ? WHERE board = ? AND task_id = ? AND fired_at IS NULL"
+        args = [int(at or time.time()), board, task_id]
+        if row is not None:
+            sql += ' AND kind = ? AND start = ? AND "end" IS ? AND updated_at = ?'
+            args += [row["kind"], row["start"], row["end"], row["updated_at"]]
+        with self.lock:
+            changed = self.db.execute(sql, args).rowcount
+        if changed:
+            self.save()
+        return bool(changed)
+
+    def move_schedule(self, board, task_id, to_board, to_id):
+        """A task copied to another board keeps its time."""
+        with self.lock:
+            self.db.execute("DELETE FROM schedule WHERE board = ? AND task_id = ?", (to_board, to_id))
+            self.db.execute("UPDATE schedule SET board = ?, task_id = ? WHERE board = ? AND task_id = ?",
+                            (to_board, to_id, board, task_id))
+        self.save()
+        return self.schedule_of(to_board, to_id)
 
     def save(self):
         """Copy the database to the snapshot the backup sidecar uploads."""
