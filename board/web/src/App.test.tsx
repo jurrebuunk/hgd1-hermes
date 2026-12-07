@@ -87,7 +87,8 @@ describe("removing a card", () => {
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Fix the backup" })).toBeNull());
     expect(api.removals).toEqual([{ url: "api/tasks/bob/t_1/status", body: { status: "archived" } }]);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The card can go before the dialog closes (a board read can drop it first).
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("button", { name: "Write docs" })).toBeTruthy();
   });
 
