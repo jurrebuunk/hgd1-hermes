@@ -21,6 +21,12 @@ spec:
             - name: HERMES_DASHBOARD_SESSION_TOKEN
               valueFrom:
                 secretKeyRef: { name: hermes-credentials, key: HERMES_DASHBOARD_SESSION_TOKEN }
+            # The agent API on 127.0.0.1:8642, for GET /sessions and /jobs
+            # (metadata only). The key, like the management token, stays in the pod.
+            - { name: API_PORT, value: "8642" }
+            - name: API_SERVER_KEY
+              valueFrom:
+                secretKeyRef: { name: hermes-credentials, key: API_SERVER_KEY }
             # Per agent, optional: without it the intake refuses every request.
             - name: KANBAN_INTAKE_TOKEN
               valueFrom:
@@ -29,8 +35,8 @@ spec:
             - name: KANBAN_READ_TOKEN
               valueFrom:
                 secretKeyRef: { name: hermes-kanban-read, key: KANBAN_READ_TOKEN, optional: true }
-            # Shared by all agents (../kanban-move.sops.yaml): moves tasks between
-            # columns (status only), for the board.
+            # Shared by all agents (../kanban-move.sops.yaml), for the board:
+            # creates tasks and changes their status, assignee and priority.
             - name: KANBAN_MOVE_TOKEN
               valueFrom:
                 secretKeyRef: { name: hermes-kanban-move, key: KANBAN_MOVE_TOKEN, optional: true }
