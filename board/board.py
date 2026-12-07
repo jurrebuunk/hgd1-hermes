@@ -17,12 +17,28 @@ built into DIST. See README.md.
                    running board task, its task id
   POST /api/tasks/<agent>/<id>/status  {"status": ...}: move a card
                                         ("archived" removes it from the board)
-  POST /api/tasks  {title, body?, tenant?, priority?, start?, assignee}: a new
-                   task; assignee {"kind": "agent"|"person", "name": ...};
-                   start "triage", "todo" or "ready" (default)
+  POST /api/tasks  {title, body?, tenant?, priority?, start?, assignee, when?}:
+                   a new task; assignee {"kind": "agent"|"person", "name": ...};
+                   start "triage", "todo" or "ready" (default); when a time
+                   as for PUT /api/schedule (start at: created in todo, then
+                   parked, so no agent starts it first)
   POST /api/tasks/<agent>/<id>  {assignee?, priority?}: change a card. A new
                    assignee on another board is a new task there (same title,
-                   body, tag, priority) and the old one archived
+                   body, tag, priority, time) and the old one archived
+  PUT /api/schedule/<board>/<id>  {kind: "at"|"due", start, end?} (Unix
+                   seconds): a task's time. "at" (start at) parks it in
+                   scheduled until start; "due" (due by) only shows on the
+                   calendar
+  DELETE /api/schedule/<board>/<id>  no time: a task waiting in scheduled
+                   goes back to todo
+  GET /api/calendar?from=&to=  {items: [...], now}: scheduled and due tasks,
+                   agents' cron job occurrences and task runs in [from, to)
+                   (Unix seconds or ISO dates)
+
+Times are kept here (Hermes stores none for scheduled), in the people
+database's schedule table (people.py), so they are backed up with it. A
+ticker thread moves "at" tasks to ready at their start, and drops the rows of
+tasks that are archived or gone.
 
 People are anyone assigned who isn't an agent. Each person has their own
 board, kept here in SQLite (people.py, PEOPLE_DB) and answering like an
@@ -35,6 +51,7 @@ port (PEER_LISTEN_PORT) with the shared peer token, as with agent-board.
   GET /healthz     liveness
 """
 import base64
+import datetime
 import hmac
 import http.client
 import json
@@ -58,6 +75,8 @@ MOVE_TOKEN = os.environ.get("KANBAN_MOVE_TOKEN", "")
 MOVE_TO = {"triage", "todo", "ready", "review", "blocked", "done", "archived"}
 MOVE_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})/status$")
 TASK_PATH = re.compile(r"^/api/tasks/([a-z0-9-]{1,63})/([A-Za-z0-9_.:-]{1,128})$")
+# A task's board may be an agent's or a person's (a username).
+SCHEDULE_PATH = re.compile(r"^/api/schedule/([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9_.:-]{1,128})$")
 # People's boards: the database and the snapshot the backup sidecar uploads.
 PEOPLE_DB = os.environ.get("PEOPLE_DB", "")
 STORE = people.Store(PEOPLE_DB, os.environ.get("PEOPLE_SNAPSHOT") or None) if PEOPLE_DB else None
@@ -157,6 +176,11 @@ def move(agent, task_id, body):
         # Hermes explains refusals in detail (e.g. a parent that isn't done).
         detail = payload.get("detail") or payload.get("error") or f"HTTP {status}"
         return status, {"error": detail if isinstance(detail, str) else json.dumps(detail)}
+    # Moved by hand: a start time it was waiting for no longer applies (a due
+    # date stays); archived, the ticker drops the row anyway.
+    old = STORE.schedule_of(agent, task_id) if STORE else None
+    if old and old["kind"] == "at" and not old["fired_at"]:
+        STORE.drop_schedule(agent, task_id)
     return 200, {"ok": True, "task": {k: (payload.get("task") or {}).get(k) for k in ("id", "status")}}
 
 
@@ -191,10 +215,20 @@ def priority_ok(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9
 
 
-def create(body):
+def create(body, who="?"):
     """A new task on the assignee's board: (status, payload)."""
-    if not isinstance(body, dict) or not set(body) <= {"title", "body", "tenant", "priority", "triage", "start", "assignee"}:
-        return 400, {"error": "fields: title, body, tenant, priority, start, assignee"}
+    if not isinstance(body, dict) or not set(body) <= {"title", "body", "tenant", "priority", "triage", "start", "assignee", "when"}:
+        return 400, {"error": "fields: title, body, tenant, priority, start, assignee, when"}
+    when = body.get("when")
+    if when is not None:
+        if not STORE:
+            return 400, {"error": "times are not configured (no PEOPLE_DB)"}
+        checked, error = check_when(when)
+        if checked is None:
+            return 400, {"error": error}
+        # Waiting for its start: never ready (an agent would claim it first).
+        if checked[0] == "at":
+            body = {**body, "start": "todo"}
     title = body.get("title")
     if not isinstance(title, str) or not title.strip() or len(title) > MAX_TITLE:
         return 400, {"error": f"a title of 1..{MAX_TITLE} characters is required"}
@@ -237,6 +271,13 @@ def create(body):
         else:
             why = payload if status is None else refusal(payload, status)
             result["warning"] = f"created in triage, not todo: {why}"
+    if when is not None and task.get("id"):
+        status, payload = put_schedule(agent, task["id"], when, who)
+        if status == 200:
+            result["task"]["status"] = payload["task"]["status"]
+            result["schedule"] = payload["schedule"]
+        else:
+            result["warning"] = f"created, but without its time: {payload.get('error')}"
     return 200, result
 
 
@@ -299,11 +340,373 @@ def update(agent, task_id, body):
                               f"{task.get('assignee')!r}, not {assignee!r}; the original is left as it is"}
     result = {"ok": True, "agent": to_agent, "task": {"id": task.get("id"), "status": task.get("status")},
               "moved_from": f"{agent}/{task_id}"}
+    # Its time comes along; a start time it still waits for parks the copy.
+    old_time = STORE.schedule_of(agent, task_id) if STORE else None
+    if old_time and task.get("id"):
+        moved = STORE.move_schedule(agent, task_id, to_agent, task["id"])
+        if moved["kind"] == "at" and not moved["fired_at"]:
+            why = park(to_agent, task["id"], task.get("status"))
+            if why:
+                result["warning"] = f"its start time came along, but it couldn't wait in scheduled: {why}"
+            else:
+                result["task"]["status"] = "scheduled"
     status, payload = intake(agent, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, {"status": "archived"})
     if status != 200:
         why = payload if status is None else refusal(payload, status)
         result["warning"] = f"copied to {to_agent}, but the original on {agent} is still there: {why}"
     return 200, result
+
+# --- Times: "at" (start at) and "due" (due by), kept in the schedule table ---
+
+KINDS = ("at", "due")
+# How often the ticker looks for tasks whose start has come.
+TICK_SECONDS = 30
+# A time this far from now is a typo, not a plan.
+MAX_AHEAD = 5 * 366 * 86400
+MAX_LENGTH = 14 * 86400
+# What a task may be parked from (Hermes: schedule_task); the people store
+# takes anything, but a finished task has nothing left to start.
+UNSTARTABLE = {"done", "archived"}
+
+
+def schedule_view(row):
+    """What a card and the calendar show of a schedule row."""
+    if not row:
+        return None
+    return {"kind": row["kind"], "start": row["start"], "end": row["end"], "fired_at": row.get("fired_at"),
+            "updated_at": row.get("updated_at"), "by": row.get("created_by")}
+
+
+def check_when(body):
+    """(kind, start, end) from {kind, start, end?}, or (None, error)."""
+    if not isinstance(body, dict) or not {"kind", "start"} <= set(body) <= {"kind", "start", "end"}:
+        return None, 'a time is {"kind": "at" or "due", "start": <Unix seconds>, "end"?: <Unix seconds>}'
+    kind, start, end = body["kind"], body["start"], body.get("end")
+    if kind not in KINDS:
+        return None, 'kind must be "at" (start at) or "due" (due by)'
+    whole = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+    if not whole(start) or abs(start - time.time()) > MAX_AHEAD:
+        return None, "start must be a time (Unix seconds) within five years of now"
+    if end is not None and (not whole(end) or not 0 < end - start <= MAX_LENGTH):
+        return None, "end must be after start, at most 14 days later"
+    return (kind, int(start), None if end is None else int(end)), None
+
+
+def task_status(board_name, task_id):
+    """(status, task) of one task, or (None, (http status, error))."""
+    status, payload = intake(board_name, "GET", f"/tasks/{task_id}", TOKEN)
+    if status is None:
+        return None, (502, payload)
+    if status != 200:
+        return None, (status, refusal(payload, status))
+    task = payload.get("task") or {}
+    return task.get("status"), task
+
+
+def set_status(board_name, task_id, status):
+    """PATCH a task's status with the move token: None, or the refusal."""
+    code, payload = intake(board_name, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, {"status": status})
+    if code == 200:
+        return None
+    return payload if code is None else refusal(payload, code)
+
+
+def park(board_name, task_id, current):
+    """Put a task in scheduled. Hermes parks only from todo, ready, running
+    or blocked, so triage goes through todo. None, or the refusal."""
+    if current == "scheduled":
+        return None
+    if current == "triage":
+        why = set_status(board_name, task_id, "todo")
+        if why:
+            return why
+    return set_status(board_name, task_id, "scheduled")
+
+
+def put_schedule(board_name, task_id, body, who="?"):
+    """PUT /api/schedule/<board>/<id>: (status, payload)."""
+    if not STORE:
+        return 503, {"error": "times are not configured (no PEOPLE_DB)"}
+    if not known(board_name):
+        return 404, {"error": f"unknown board {board_name}"}
+    when, error = check_when(body)
+    if when is None:
+        return 400, {"error": error}
+    if not MOVE_TOKEN:
+        return 503, {"error": "changing tasks is not configured (no KANBAN_MOVE_TOKEN)"}
+    kind, start, end = when
+    current, task = task_status(board_name, task_id)
+    if current is None:
+        return task[0], {"error": task[1]}
+    old = STORE.schedule_of(board_name, task_id)
+    moved_to = current
+    if kind == "at":
+        if current in UNSTARTABLE:
+            return 409, {"error": f"the task is {current}: there is nothing left to start"}
+        why = park(board_name, task_id, current)
+        if why:
+            return 409, {"error": f"can't park it in scheduled: {why}"}
+        moved_to = "scheduled"
+    elif old and old["kind"] == "at" and current == "scheduled":
+        # It waited for its start; with only a due date it waits for nothing.
+        why = set_status(board_name, task_id, "todo")
+        if why:
+            return 409, {"error": f"can't take it out of scheduled: {why}"}
+        moved_to = "todo"
+    row = STORE.set_schedule(board_name, task_id, kind, start, end, created_by=who)
+    return 200, {"ok": True, "schedule": schedule_view(row), "task": {"id": task_id, "status": moved_to}}
+
+
+def delete_schedule(board_name, task_id, who="?"):
+    """DELETE /api/schedule/<board>/<id>: no time. A task parked for its
+    start goes back to todo."""
+    if not STORE:
+        return 503, {"error": "times are not configured (no PEOPLE_DB)"}
+    if not known(board_name):
+        return 404, {"error": f"unknown board {board_name}"}
+    old = STORE.schedule_of(board_name, task_id)
+    if not old:
+        return 200, {"ok": True, "schedule": None, "task": {"id": task_id}}
+    result = {"ok": True, "schedule": None, "task": {"id": task_id}}
+    if old["kind"] == "at" and not old["fired_at"]:
+        current, _ = task_status(board_name, task_id)
+        if current == "scheduled":
+            if not MOVE_TOKEN:
+                return 503, {"error": "changing tasks is not configured (no KANBAN_MOVE_TOKEN)"}
+            why = set_status(board_name, task_id, "todo")
+            if why:
+                return 409, {"error": f"can't take it out of scheduled: {why}"}
+            result["task"]["status"] = "todo"
+    STORE.drop_schedule(board_name, task_id)
+    return 200, result
+
+
+def tick(now=None):
+    """One pass of the ticker: "at" tasks whose start has come move from
+    scheduled to ready (once), and rows of tasks that are archived or gone
+    are dropped. A board that can't be read is left for the next pass.
+    Returns what it did, for the log and the tests."""
+    if not STORE:
+        return []
+    now = time.time() if now is None else now
+    rows = STORE.schedules()
+    done = []
+    for board_name in sorted({r["board"] for r in rows}):
+        if not known(board_name):
+            continue
+        _, board, error = read_board(board_name)
+        if error or board is None:
+            continue
+        statuses = {t.get("id"): c["name"] for c in board.get("columns", []) if c["name"] not in HIDDEN
+                    for t in c.get("tasks", [])}
+        for row in (r for r in rows if r["board"] == board_name):
+            task_id = row["task_id"]
+            if task_id not in statuses:
+                STORE.drop_schedule(board_name, task_id)
+                done.append(("dropped", board_name, task_id))
+            elif row["kind"] == "at" and not row["fired_at"] and row["start"] <= now:
+                if statuses[task_id] != "scheduled":
+                    # Someone moved it already; nothing to start.
+                    STORE.fired(board_name, task_id, now)
+                    done.append(("passed", board_name, task_id))
+                elif MOVE_TOKEN:
+                    why = set_status(board_name, task_id, "ready")
+                    if why is None:
+                        STORE.fired(board_name, task_id, now)
+                        done.append(("ready", board_name, task_id))
+                    else:
+                        done.append(("refused", board_name, task_id, why))
+    return done
+
+
+def ticker():
+    while True:
+        try:
+            for item in tick():
+                print("schedule " + " ".join(str(x) for x in item), flush=True)
+        except Exception as error:  # keep ticking; the next pass tries again
+            print(f"schedule ticker: {error!r}", flush=True)
+        time.sleep(TICK_SECONDS)
+
+
+# --- Cron: enough of cron to place agents' jobs on the calendar ---
+
+CRON_NAMES = {
+    3: {n: i for i, n in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)},
+    4: {n: i for i, n in enumerate(["sun", "mon", "tue", "wed", "thu", "fri", "sat"])},
+}
+CRON_RANGES = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
+CRON_ALIASES = {
+    "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0",
+    "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
+}
+# A job that runs more often than this in the asked window is shown this often.
+MAX_OCCURRENCES = 300
+
+
+def cron_field(text, index):
+    """The set of values one cron field allows (and whether it was "*")."""
+    low, high = CRON_RANGES[index]
+    names = CRON_NAMES.get(index, {})
+    value = lambda s: names[s.lower()] if s.lower() in names else int(s)
+    out = set()
+    for part in text.split(","):
+        part, _, step = part.partition("/")
+        step = int(step) if step else 1
+        if step < 1:
+            raise ValueError(f"bad step in {text!r}")
+        if part == "*":
+            a, b = low, high
+        elif "-" in part:
+            a, b = (value(x) for x in part.split("-", 1))
+        else:
+            a = value(part)
+            b = high if step > 1 else a
+        if not (low <= a <= high and low <= b <= high) or a > b:
+            raise ValueError(f"{text!r} is out of range")
+        out.update(range(a, b + 1, step))
+    if index == 4 and 7 in out:  # Sunday is 0 and 7
+        out.discard(7)
+        out.add(0)
+    return out, text.startswith("*")
+
+
+def cron_parse(expr):
+    """minute, hour, day of month, month, day of week (+ the @ aliases)."""
+    expr = CRON_ALIASES.get(expr.strip().lower(), expr)
+    parts = expr.split()
+    if len(parts) != 5:
+        raise ValueError("a cron expression has five fields")
+    return [cron_field(p, i) for i, p in enumerate(parts)]
+
+
+def cron_times(expr, start, end, offset=0, limit=MAX_OCCURRENCES):
+    """Unix times in [start, end) when the cron expression fires, read in a
+    fixed UTC offset (seconds). Day of month and day of week: either one
+    matches when both are restricted, as in cron (and croniter)."""
+    (minutes, _), (hours, _), (doms, dom_any), (months, _), (dows, dow_any) = cron_parse(expr)
+    tz = datetime.timezone(datetime.timedelta(seconds=offset))
+    day = datetime.datetime.fromtimestamp(start, tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    last = datetime.datetime.fromtimestamp(end, tz)
+    out = []
+    while day <= last and len(out) < limit:
+        weekday = (day.weekday() + 1) % 7  # cron: Sunday is 0
+        if dom_any or dow_any:
+            day_ok = day.day in doms and weekday in dows
+        else:
+            day_ok = day.day in doms or weekday in dows
+        if day.month in months and day_ok:
+            for h in sorted(hours):
+                for m in sorted(minutes):
+                    t = int(day.replace(hour=h, minute=m).timestamp())
+                    if start <= t < end:
+                        out.append(t)
+                        if len(out) >= limit:
+                            return out
+        day += datetime.timedelta(days=1)
+    return out
+
+
+def iso_time(value):
+    """Unix seconds and the UTC offset (seconds) of an ISO time, or (None, 0)."""
+    if not isinstance(value, str) or not value:
+        return None, 0
+    try:
+        t = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None, 0
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)
+    return t.timestamp(), int(t.utcoffset().total_seconds())
+
+
+def job_times(job, start, end):
+    """When an agent's cron job runs in [start, end): (times, error). Cron
+    is read in the UTC offset of the job's next run (Hermes keeps it in the
+    agent's time zone), so across a DST change a run can show an hour off."""
+    schedule = job.get("schedule") or {}
+    next_run, offset = iso_time(job.get("next_run_at"))
+    kind = schedule.get("kind")
+    try:
+        if kind == "cron":
+            return cron_times(schedule.get("expr") or "", start, end, offset), None
+        if kind == "interval":
+            step = int(schedule.get("minutes") or 0) * 60
+            if step <= 0 or next_run is None:
+                return [], None
+            # Back from the next run to the window's start, then forward.
+            first = next_run - ((next_run - start) // step) * step
+            return [int(t) for t in range(int(first), int(end), step)][:MAX_OCCURRENCES], None
+        if kind == "once":
+            at, _ = iso_time(schedule.get("run_at")) if schedule.get("run_at") else (next_run, 0)
+            return ([int(at)] if at is not None and start <= at < end else []), None
+    except (ValueError, TypeError, OverflowError) as error:
+        return [], f"{job.get('name') or job.get('id')}: {error}"
+    return [], None
+
+
+def time_param(query, name):
+    """A query time: Unix seconds, or an ISO date/time (UTC unless it says)."""
+    raw = query.get(name, [""])[-1]
+    if re.fullmatch(r"\d{1,12}(\.\d+)?", raw):
+        return float(raw)
+    value, _ = iso_time(raw)
+    return value
+
+
+def read_jobs(agent):
+    status, payload = intake(agent, "GET", "/jobs", TOKEN)
+    if status != 200:
+        error = payload if status is None else f"HTTP {status}: {payload.get('error', '')}"
+        return agent, None, str(error)[:200]
+    return agent, payload.get("jobs", []), None
+
+
+def calendar(query):
+    """GET /api/calendar?from=&to=: everything with a time in [from, to)."""
+    start, end = time_param(query, "from"), time_param(query, "to")
+    if start is None or end is None or not 0 < end - start <= 62 * 86400:
+        return 400, {"error": "from and to are Unix seconds or ISO dates, at most 62 days apart"}
+    now = time.time()
+    board = merged()
+    items = []
+    for t in board["tasks"]:
+        s = t.get("schedule")
+        if s:
+            last = s["end"] or s["start"]
+            if s["start"] < end and last >= start:
+                items.append({"type": "task", "kind": s["kind"], "board": t["agent"], "id": t["id"],
+                              "title": t["title"], "status": t["status"], "person": t["person"],
+                              "board_kind": t["board_kind"], "tenant": t["tenant"], "priority": t["priority"],
+                              "start": s["start"], "end": s["end"]})
+        # A run: an agent working on its own task, from its start until done.
+        if t["board_kind"] == "agent" and t.get("started_at") and (t["status"] == "running" or t.get("completed_at")):
+            run_end = now if t["status"] == "running" else t["completed_at"]
+            if t["started_at"] < end and run_end >= start and run_end >= t["started_at"]:
+                items.append({"type": "run", "board": t["agent"], "id": t["id"], "title": t["title"],
+                              "status": t["status"], "person": t["person"], "board_kind": "agent",
+                              "start": t["started_at"], "end": run_end, "running": t["status"] == "running"})
+    with ThreadPoolExecutor(max_workers=max(1, len(AGENTS))) as pool:
+        results = list(pool.map(read_jobs, AGENTS))
+    errors = []
+    for agent, jobs, error in results:
+        if error:
+            errors.append(f"{agent}: {error}")
+            continue
+        for job in jobs or []:
+            if job.get("enabled") is False:
+                continue
+            times, why = job_times(job, start, end)
+            if why:
+                errors.append(f"{agent}: {why}")
+            for t in times:
+                items.append({"type": "job", "board": agent, "id": job.get("id"), "title": job.get("name") or job.get("id"),
+                              "schedule": job.get("schedule_display") or (job.get("schedule") or {}).get("expr"),
+                              "start": t, "end": None, "board_kind": "agent", "person": None,
+                              "last_status": job.get("last_status")})
+    items.sort(key=lambda i: (i["start"], i["type"], str(i["id"])))
+    return 200, {"from": start, "to": end, "now": now, "items": items, "agents": board["agents"],
+                 "errors": errors, "times": bool(STORE)}
 
 
 # Columns in this order on the page; anything new from Hermes comes after.
@@ -315,6 +718,7 @@ def merged():
     with ThreadPoolExecutor(max_workers=max(1, len(boards))) as pool:
         results = list(pool.map(read_board, boards))
     agents, people_boards, columns, tasks = [], [], [], []
+    times = {(s["board"], s["task_id"]): s for s in STORE.schedules()} if STORE else {}
     for agent, board, error in results:
         person_board = agent not in AGENTS
         if person_board:
@@ -335,10 +739,11 @@ def merged():
                 card["agent"] = agent
                 card["board_kind"] = "person" if person_board else "agent"
                 card["person"] = person_of(card["assignee"], agent)
+                card["schedule"] = schedule_view(times.get((agent, card["id"])))
                 tasks.append(card)
     columns.sort(key=lambda c: COLUMN_ORDER.index(c) if c in COLUMN_ORDER else len(COLUMN_ORDER))
     return {"agents": agents, "people_boards": people_boards, "columns": columns, "tasks": tasks,
-            "people": bool(STORE)}
+            "people": bool(STORE), "times": bool(STORE)}
 
 
 def migrate_people(agent):
@@ -465,25 +870,66 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return origin is None or urllib.parse.urlsplit(origin).netloc == self.headers.get("Host", "")
 
+    def read_body(self):
+        """The JSON body of a write, or None after answering why not."""
+        if not self.same_origin():
+            self.send(403, "application/json", b'{"error":"cross-site request refused"}')
+            return None
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 64 * 1024:
+            self.send(400, "application/json", b'{"error":"body must be small JSON"}')
+            return None
+        try:
+            return json.loads(self.rfile.read(length))
+        except ValueError:
+            self.send(400, "application/json", b'{"error":"invalid JSON"}')
+            return None
+
+    def who(self):
+        return me(self.headers.get("Authorization", "")).get("username") or "?"
+
+    def do_PUT(self):
+        match = SCHEDULE_PATH.match(self.path.split("?", 1)[0])
+        if not match:
+            self.send(404, "application/json", b'{"error":"not found"}')
+            return
+        body = self.read_body()
+        if body is None:
+            return
+        board_name, task_id = match.groups()
+        who = self.who()
+        status, payload = put_schedule(board_name, task_id, body, who)
+        kind = body.get("kind") if isinstance(body, dict) else "?"
+        print(f"schedule {board_name}/{task_id} {kind} {body.get('start') if isinstance(body, dict) else ''} by {who}: {status}",
+              flush=True)
+        self.send(status, "application/json", json.dumps(payload).encode())
+
+    def do_DELETE(self):
+        match = SCHEDULE_PATH.match(self.path.split("?", 1)[0])
+        if not match:
+            self.send(404, "application/json", b'{"error":"not found"}')
+            return
+        # Like every write: JSON from this page (the body may be empty).
+        if not self.same_origin():
+            self.send(403, "application/json", b'{"error":"cross-site request refused"}')
+            return
+        self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 64 * 1024))
+        board_name, task_id = match.groups()
+        who = self.who()
+        status, payload = delete_schedule(board_name, task_id, who)
+        print(f"unschedule {board_name}/{task_id} by {who}: {status}", flush=True)
+        self.send(status, "application/json", json.dumps(payload).encode())
+
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         move_match, task_match = MOVE_PATH.match(path), TASK_PATH.match(path)
         if not (move_match or task_match or path == "/api/tasks"):
             self.send(404, "application/json", b'{"error":"not found"}')
             return
-        if not self.same_origin():
-            self.send(403, "application/json", b'{"error":"cross-site request refused"}')
+        body = self.read_body()
+        if body is None:
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if not 0 < length <= 64 * 1024:
-            self.send(400, "application/json", b'{"error":"body must be small JSON"}')
-            return
-        try:
-            body = json.loads(self.rfile.read(length))
-        except ValueError:
-            self.send(400, "application/json", b'{"error":"invalid JSON"}')
-            return
-        who = me(self.headers.get("Authorization", "")).get("username") or "?"
+        who = self.who()
         if move_match:
             agent, task_id = move_match.groups()
             status, payload = move(agent, task_id, body)
@@ -494,7 +940,7 @@ class Handler(BaseHTTPRequestHandler):
             print(f"update {agent}/{task_id} {sorted(body) if isinstance(body, dict) else '?'} by {who}: {status}"
                   f"{' -> ' + payload['agent'] + '/' + str(payload['task']['id']) if status == 200 else ''}", flush=True)
         else:
-            status, payload = create(body)
+            status, payload = create(body, who)
             print(f"create on {payload.get('agent', '?')} by {who}: {status}", flush=True)
         self.send(status, "application/json", json.dumps(payload).encode())
 
@@ -519,6 +965,9 @@ class Handler(BaseHTTPRequestHandler):
             self.static(path.lstrip("/"), "public, max-age=31536000, immutable")
         elif path == "/api/sessions":
             status, payload = all_sessions(urllib.parse.parse_qs(self.path.partition("?")[2]))
+            self.send(status, "application/json", json.dumps(payload).encode())
+        elif path == "/api/calendar":
+            status, payload = calendar(urllib.parse.parse_qs(self.path.partition("?")[2]))
             self.send(status, "application/json", json.dumps(payload).encode())
         elif path == "/api/me":
             self.send(200, "application/json", json.dumps(me(self.headers.get("Authorization", ""))).encode())
@@ -604,6 +1053,8 @@ if __name__ == "__main__":
         peer = ThreadingHTTPServer(("0.0.0.0", PEER_LISTEN), PeerHandler)
         threading.Thread(target=peer.serve_forever, daemon=True).start()
         print(f"people's boards for agents on :{PEER_LISTEN}", flush=True)
+    if STORE:
+        threading.Thread(target=ticker, daemon=True).start()
     print(f"kanban board on 127.0.0.1:{LISTEN} for agents: {' '.join(AGENTS) or '(none)'}"
           f"{'' if STORE else ' (no PEOPLE_DB: no people boards)'}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", LISTEN), Handler).serve_forever()

@@ -1,9 +1,10 @@
 // New task: a title, a description, and a row of chips for who it's for,
-// where it starts, priority and tag. A line says what will happen.
+// where it starts, when, priority and tag. A line says what will happen.
 import { useEffect, useState } from "react";
 import { Alert, Button, Dialog, Icon, Popover } from "@flatwork-ui/react";
 import { personLabel, type Assignee, type Directory } from "./Assign";
 import { AssigneeList, PriorityButtons, StatusList, WhoAvatar, statusInfo } from "./TaskPanel";
+import { WhenFields, whenText, type When } from "./When";
 
 // Where a new task starts; board.py's POST /api/tasks "start".
 export type Start = "triage" | "todo" | "ready";
@@ -16,18 +17,23 @@ export type CreateFn = (task: {
   priority: number;
   start: Start;
   assignee: Assignee;
+  // A time: start at (it waits in Scheduled) or due by.
+  when?: When;
 }) => Promise<string | null>;
 
 export function NewTaskDialog({
   open,
   dir,
   picture,
+  times,
   onCreate,
   onClose,
 }: {
   open: boolean;
   dir: Directory;
   picture: string;
+  // The board keeps times (people database on): show the When chip.
+  times?: boolean;
   onCreate: CreateFn;
   onClose: () => void;
 }) {
@@ -39,7 +45,9 @@ export function NewTaskDialog({
   const [start, setStart] = useState<Start>("todo");
   const [priority, setPriority] = useState(0);
   const [tenant, setTenant] = useState("");
-  const [pop, setPop] = useState<"who" | "start" | null>(null);
+  const [when, setWhen] = useState<When | null>(null);
+  const [whenDraft, setWhenDraft] = useState<{ when: When | null; valid: boolean }>({ when: null, valid: true });
+  const [pop, setPop] = useState<"who" | "start" | "when" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
@@ -53,6 +61,8 @@ export function NewTaskDialog({
     setStart("todo");
     setPriority(0);
     setTenant("");
+    setWhen(null);
+    setWhenDraft({ when: null, valid: true });
     setPop(null);
     setError(null);
     setTried(false);
@@ -62,7 +72,9 @@ export function NewTaskDialog({
   const isAgent = who?.kind === "agent";
   const help = !who
     ? "Pick who it's for."
-    : isAgent
+    : when?.kind === "at"
+      ? `Waits in Scheduled until ${whenText(when)}${isAgent ? `, then ${who.name} starts on it` : ""}.`
+      : isAgent
       ? start === "ready"
         ? `${who.name} starts on it as soon as it's created.`
         : `Goes on ${who.name}'s board in ${statusInfo(start).name}.`
@@ -76,7 +88,9 @@ export function NewTaskDialog({
     if (!title.trim() || !who) return;
     setBusy(true);
     setError(null);
-    const err = await onCreate({ title: title.trim(), body, tenant: tenant.trim(), priority, start, assignee: who });
+    const err = await onCreate({
+      title: title.trim(), body, tenant: tenant.trim(), priority, start, assignee: who, ...(when ? { when } : {}),
+    });
     setBusy(false);
     if (err) setError(err);
   };
@@ -171,6 +185,13 @@ export function NewTaskDialog({
             />
           </Popover>
 
+          {when?.kind === "at" ? (
+            // Waits in Scheduled: where it would otherwise start doesn't apply.
+            <span className="nt-chip nt-chip-static">
+              <span className="board-dot" style={{ background: statusInfo("scheduled").dot }} />
+              Scheduled
+            </span>
+          ) : (
           <Popover
             trigger={chip(
               <>
@@ -195,6 +216,42 @@ export function NewTaskDialog({
               }}
             />
           </Popover>
+          )}
+
+          {times && (
+            <Popover
+              trigger={chip(
+                <>
+                  <Icon name={when?.kind === "due" ? "flag" : when ? "schedule" : "calendar_add_on"} size={16} />
+                  {when ? whenText(when) : "When"}
+                  <Icon name="keyboard_arrow_down" size={16} />
+                </>,
+                when ? `When: ${whenText(when)}` : "When: no time",
+              )}
+              open={pop === "when"}
+              onOpenChange={(o) => {
+                setWhenDraft({ when, valid: true });
+                setPop(o ? "when" : null);
+              }}
+              label="When"
+              className="panel-pop panel-pop-wide"
+            >
+              <div className="panel-when">
+                <WhenFields value={when} idPrefix="nt-when" onChange={(w, valid) => setWhenDraft({ when: w, valid })} />
+                <div className="panel-confirm-actions">
+                  <Button variant="secondary" size="sm" onClick={() => setPop(null)}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" disabled={!whenDraft.valid} onClick={() => {
+                    setWhen(whenDraft.when);
+                    setPop(null);
+                  }}>
+                    Done
+                  </Button>
+                </div>
+              </div>
+            </Popover>
+          )}
 
           <PriorityButtons value={priority} onChange={setPriority} compact />
 

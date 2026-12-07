@@ -1,6 +1,7 @@
 """board.py: removing a card (moving it to archived) and keeping it off the
 board; the sessions page's data; creating and reassigning tasks for people
-and agents. `python3 board/test_board.py` (CI runs it)."""
+and agents; task times, the ticker and the calendar. `python3
+board/test_board.py` (CI runs it)."""
 import importlib.util
 import json
 import os
@@ -226,7 +227,8 @@ class People(unittest.TestCase):
         self.assertEqual(result["people_boards"], ["jurre"])
         mine = [t for t in result["tasks"] if t["agent"] == "jurre"]
         self.assertEqual([(t["title"], t["person"], t["board_kind"]) for t in mine], [("Mine", "jurre", "person")])
-        self.assertEqual(result["columns"][:3], ["triage", "todo", "ready"])
+        self.assertEqual(result["columns"][:4], ["triage", "todo", "scheduled", "ready"])
+        self.assertIsNone(mine[0]["schedule"])
 
     def test_create_for_an_agent_in_triage(self):
         fake = FakeBoards()
@@ -412,6 +414,357 @@ class PeerPort(unittest.TestCase):
                 self.assertEqual(call("DELETE", f"/people/jurre/tasks/{task_id}")[0], 405)
             finally:
                 server.shutdown()
+
+
+class AgentBoards:
+    """Agents' intakes with real statuses, as Hermes keeps them: parking in
+    scheduled only from todo, ready, running or blocked (schedule_task)."""
+
+    PARK_FROM = {"todo", "ready", "running", "blocked"}
+
+    def __init__(self, tasks):
+        self.tasks = {(a, t["id"]): dict(t) for a, ts in tasks.items() for t in ts}
+        self.calls, self.down, self.jobs = [], set(), {}
+
+    def __call__(self, agent, method, path, token, body=None):
+        self.calls.append((agent, method, path, token, body))
+        if agent not in ("bitch", "bob"):
+            return board.STORE.handle(agent, method, path, body)
+        if agent in self.down:
+            return None, "unreachable: connection refused"
+        if path == "/jobs":
+            return 200, {"jobs": self.jobs.get(agent, [])}
+        if method == "POST" and path == "/tasks":
+            new = {"id": f"t_new{len(self.tasks)}", "title": body["title"], "assignee": body.get("assignee"),
+                   "status": "triage" if body.get("triage") else "ready"}
+            self.tasks[(agent, new["id"])] = new
+            return 200, {"task": dict(new)}
+        if path == "/board":
+            mine = [t for (a, _), t in self.tasks.items() if a == agent and t["status"] != "archived"]
+            names = sorted({t["status"] for t in mine})
+            return 200, {"columns": [{"name": n, "tasks": [t for t in mine if t["status"] == n]} for n in names]}
+        task = self.tasks.get((agent, path.rsplit("/", 1)[1]))
+        if task is None:
+            return 404, {"error": "no such task"}
+        if method == "GET":
+            return 200, {"task": dict(task)}
+        if method == "PATCH":
+            to = body["status"]
+            if to == "scheduled" and task["status"] not in self.PARK_FROM:
+                return 409, {"detail": f"can't schedule from {task['status']}"}
+            task["status"] = to
+            return 200, {"task": dict(task)}
+        return 404, {"error": "not found"}
+
+
+HOUR = 3600
+
+
+class Times(unittest.TestCase):
+    """PUT/DELETE /api/schedule, the ticker, and the times on the board."""
+
+    def setUp(self):
+        self.store = board.people.Store(":memory:")
+        self.now = 1_800_000_000
+        self.fake = AgentBoards({"bob": [
+            {"id": "t_1", "title": "Deploy", "status": "todo", "assignee": "default"},
+            {"id": "t_2", "title": "Triage me", "status": "triage", "assignee": "default"},
+            {"id": "t_3", "title": "Shipped", "status": "done", "assignee": "default"},
+        ]})
+        self.patches = [
+            mock.patch.object(board, "AGENTS", ["bitch", "bob"]),
+            mock.patch.object(board, "STORE", self.store),
+            mock.patch.object(board, "MOVE_TOKEN", "move-token"),
+            mock.patch.object(board, "TOKEN", "read-token"),
+            mock.patch.object(board, "intake", self.fake),
+            mock.patch.object(board.time, "time", lambda: self.now),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def status(self, agent, task_id):
+        return self.fake.tasks[(agent, task_id)]["status"]
+
+    def test_start_at_parks_the_task_and_the_ticker_starts_it(self):
+        status, payload = board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR, "end": self.now + 2 * HOUR}, "jurre")
+        self.assertEqual(status, 200)
+        self.assertEqual((payload["task"]["status"], payload["schedule"]["kind"]), ("scheduled", "at"))
+        self.assertEqual(self.status("bob", "t_1"), "scheduled")
+        self.assertIn(("bob", "PATCH", "/tasks/t_1", "move-token", {"status": "scheduled"}), self.fake.calls)
+        # The card carries its time.
+        card = next(t for t in board.merged()["tasks"] if t["id"] == "t_1")
+        self.assertEqual((card["schedule"]["start"], card["schedule"]["end"], card["schedule"]["by"]),
+                         (self.now + HOUR, self.now + 2 * HOUR, "jurre"))
+        # Not yet.
+        self.assertEqual(board.tick(self.now + HOUR - 1), [])
+        self.assertEqual(self.status("bob", "t_1"), "scheduled")
+        # Its start: ready, once.
+        self.assertEqual(board.tick(self.now + HOUR), [("ready", "bob", "t_1")])
+        self.assertEqual(self.status("bob", "t_1"), "ready")
+        self.assertEqual(board.tick(self.now + 2 * HOUR), [])
+        self.assertIsNotNone(self.store.schedule_of("bob", "t_1")["fired_at"])
+
+    def test_triage_goes_through_todo_and_done_cant_start(self):
+        self.assertEqual(board.put_schedule("bob", "t_2", {"kind": "at", "start": self.now + 60})[0], 200)
+        patches = [c[4]["status"] for c in self.fake.calls if c[1] == "PATCH"]
+        self.assertEqual(patches, ["todo", "scheduled"])
+        status, payload = board.put_schedule("bob", "t_3", {"kind": "at", "start": self.now + 60})
+        self.assertEqual(status, 409)
+        self.assertIn("done", payload["error"])
+        self.assertIsNone(self.store.schedule_of("bob", "t_3"))
+
+    def test_due_by_leaves_the_task_where_it_is(self):
+        status, payload = board.put_schedule("bob", "t_3", {"kind": "due", "start": self.now + 86400})
+        self.assertEqual((status, payload["task"]["status"]), (200, "done"))
+        self.assertEqual([c for c in self.fake.calls if c[1] == "PATCH"], [])
+        # The ticker never moves a due task.
+        self.assertEqual(board.tick(self.now + 2 * 86400), [])
+        self.assertEqual(self.status("bob", "t_3"), "done")
+
+    def test_from_start_at_to_due_by_takes_it_out_of_scheduled(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        status, payload = board.put_schedule("bob", "t_1", {"kind": "due", "start": self.now + HOUR})
+        self.assertEqual((status, payload["task"]["status"]), (200, "todo"))
+        self.assertEqual(self.status("bob", "t_1"), "todo")
+
+    def test_delete_puts_a_waiting_task_back_in_todo(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        status, payload = board.delete_schedule("bob", "t_1", "jurre")
+        self.assertEqual((status, payload["task"].get("status")), (200, "todo"))
+        self.assertEqual(self.status("bob", "t_1"), "todo")
+        self.assertIsNone(self.store.schedule_of("bob", "t_1"))
+        # Nothing to delete is fine too.
+        self.assertEqual(board.delete_schedule("bob", "t_1")[0], 200)
+
+    def test_moving_it_by_hand_drops_the_start_time(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        self.assertEqual(board.move("bob", "t_1", {"status": "ready"})[0], 200)
+        self.assertIsNone(self.store.schedule_of("bob", "t_1"))
+        # A due date stays.
+        board.put_schedule("bob", "t_1", {"kind": "due", "start": self.now + HOUR})
+        board.move("bob", "t_1", {"status": "blocked"})
+        self.assertEqual(self.store.schedule_of("bob", "t_1")["kind"], "due")
+
+    def test_ticker_drops_archived_and_gone_tasks_but_not_unreadable_boards(self):
+        board.put_schedule("bob", "t_1", {"kind": "due", "start": self.now + HOUR})
+        board.put_schedule("bob", "t_3", {"kind": "due", "start": self.now + HOUR})
+        self.store.set_schedule("bob", "t_gone", "due", self.now)
+        self.store.set_schedule("rinze", "p_gone", "at", self.now)
+        self.fake.tasks[("bob", "t_3")]["status"] = "archived"
+        done = board.tick(self.now)
+        self.assertEqual(sorted(done), [("dropped", "bob", "t_3"), ("dropped", "bob", "t_gone"),
+                                        ("dropped", "rinze", "p_gone")])
+        self.assertEqual([(s["board"], s["task_id"]) for s in self.store.schedules()], [("bob", "t_1")])
+        # bob down: his rows stay until he answers.
+        self.fake.down.add("bob")
+        self.store.set_schedule("bob", "t_9", "due", self.now)
+        self.assertEqual(board.tick(self.now), [])
+        self.assertEqual(len(self.store.schedules()), 2)
+
+    def test_a_task_moved_by_hand_before_its_start_is_left_alone(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        self.fake.tasks[("bob", "t_1")]["status"] = "blocked"  # e.g. bitch, through agent-board
+        self.assertEqual(board.tick(self.now + HOUR), [("passed", "bob", "t_1")])
+        self.assertEqual(self.status("bob", "t_1"), "blocked")
+
+    def test_a_persons_task_waits_in_scheduled_too(self):
+        mine = self.store.create("jurre", {"title": "Call the ISP"})
+        status, payload = board.put_schedule("jurre", mine["id"], {"kind": "at", "start": self.now + 60})
+        self.assertEqual((status, payload["task"]["status"]), (200, "scheduled"))
+        self.assertEqual(self.store.task("jurre", mine["id"])["status"], "scheduled")
+        self.assertEqual(board.tick(self.now + 60), [("ready", "jurre", mine["id"])])
+        self.assertEqual(self.store.task("jurre", mine["id"])["status"], "ready")
+
+    def test_reassigning_keeps_the_time(self):
+        board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now + HOUR})
+        status, payload = board.update("bob", "t_1", {"assignee": {"kind": "person", "name": "jurre"}})
+        self.assertEqual((status, payload["agent"], payload["task"]["status"]), (200, "jurre", "scheduled"))
+        new_id = payload["task"]["id"]
+        self.assertEqual(self.store.schedule_of("jurre", new_id)["start"], self.now + HOUR)
+        self.assertIsNone(self.store.schedule_of("bob", "t_1"))
+        self.assertEqual(self.store.task("jurre", new_id)["status"], "scheduled")
+
+    def test_create_with_a_time(self):
+        # Start at: created in todo (never ready), then parked.
+        status, payload = board.create({"title": "Upgrade", "start": "ready", "assignee": {"kind": "agent", "name": "bob"},
+                                        "when": {"kind": "at", "start": self.now + HOUR}}, "jurre")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual((payload["task"]["status"], payload["schedule"]["kind"]), ("scheduled", "at"))
+        new = [c for c in self.fake.calls if c[1] == "POST"][0][4]
+        self.assertTrue(new["triage"])  # through todo: no dispatcher claims it first
+        self.assertEqual(self.store.schedule_of("bob", payload["task"]["id"])["created_by"], "jurre")
+        # Due by on a person's board: stays where it starts.
+        status, payload = board.create({"title": "Taxes", "start": "todo", "assignee": {"kind": "person", "name": "jurre"},
+                                        "when": {"kind": "due", "start": self.now + 86400}})
+        self.assertEqual((status, payload["task"]["status"]), (200, "todo"))
+        # A bad time creates nothing.
+        before = len(self.fake.calls)
+        self.assertEqual(board.create({"title": "x", "assignee": {"kind": "agent", "name": "bob"},
+                                       "when": {"kind": "later", "start": self.now}})[0], 400)
+        self.assertEqual(len(self.fake.calls), before)
+
+    def test_refusals(self):
+        for body in (
+            {}, {"kind": "at"}, {"start": self.now}, {"kind": "soon", "start": self.now},
+            {"kind": "at", "start": "tomorrow"}, {"kind": "at", "start": True},
+            {"kind": "at", "start": self.now + 10 * 366 * 86400},
+            {"kind": "at", "start": self.now, "end": self.now - 1},
+            {"kind": "at", "start": self.now, "end": self.now + 30 * 86400},
+            {"kind": "at", "start": self.now, "extra": 1}, ["at"],
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(board.put_schedule("bob", "t_1", body)[0], 400)
+        self.assertEqual(board.put_schedule("Nobody", "t_1", {"kind": "at", "start": self.now})[0], 404)
+        self.assertEqual(board.put_schedule("bob", "t_404", {"kind": "at", "start": self.now})[0], 404)
+        with mock.patch.object(board, "STORE", None):
+            self.assertEqual(board.put_schedule("bob", "t_1", {"kind": "at", "start": self.now})[0], 503)
+        self.assertEqual([c for c in self.fake.calls if c[1] == "PATCH"], [])
+
+
+class Cron(unittest.TestCase):
+    def utc(self, year, month, day):
+        import calendar
+        return calendar.timegm((year, month, day, 0, 0, 0))
+
+    def test_fields_and_expressions(self):
+        monday = self.utc(2026, 12, 7)  # a Monday
+        week = monday + 7 * 86400
+        self.assertEqual(len(board.cron_times("0 8 * * 1-5", monday, week)), 5)
+        self.assertEqual(board.cron_times("0 8 * * 1-5", monday, week)[0], monday + 8 * HOUR)
+        self.assertEqual(len(board.cron_times("*/15 * * * *", monday, monday + 86400)), 96)
+        self.assertEqual(board.cron_times("30 9 * * sun", monday, week), [monday + 6 * 86400 + 9 * HOUR + 1800])
+        self.assertEqual(board.cron_times("30 9 * * 7", monday, week), board.cron_times("30 9 * * 0", monday, week))
+        self.assertEqual(board.cron_times("@daily", monday, monday + 2 * 86400), [monday, monday + 86400])
+        # Day of month or day of week, when both are set (cron's rule).
+        self.assertEqual(len(board.cron_times("0 0 1 * 1", monday, self.utc(2027, 1, 1) + 1)), 5)
+        # In the job's time zone: 08:00 at +01:00 is 07:00 UTC.
+        self.assertEqual(board.cron_times("0 8 * * 1", monday, week, offset=3600), [monday + 7 * HOUR])
+        for bad in ("", "* * * *", "61 * * * *", "* * * * mon-xyz", "*/0 * * * *", "5-1 * * * *"):
+            with self.subTest(expr=bad), self.assertRaises((ValueError, KeyError)):
+                board.cron_times(bad, monday, week)
+
+    def test_job_kinds(self):
+        start = self.utc(2026, 12, 7)
+        end = start + 86400
+        cron = {"schedule": {"kind": "cron", "expr": "0 8 * * *"}, "next_run_at": "2026-12-07T08:00:00+01:00"}
+        self.assertEqual(board.job_times(cron, start, end), ([start + 7 * HOUR], None))
+        every = {"schedule": {"kind": "interval", "minutes": 360}, "next_run_at": "2026-12-07T15:00:00+00:00"}
+        self.assertEqual(board.job_times(every, start, end)[0], [start + h * HOUR for h in (3, 9, 15, 21)])
+        once = {"schedule": {"kind": "once", "run_at": "2026-12-07T12:00:00+00:00"}}
+        self.assertEqual(board.job_times(once, start, end), ([start + 12 * HOUR], None))
+        bad = {"name": "Broken", "schedule": {"kind": "cron", "expr": "nope"}}
+        times, error = board.job_times(bad, start, end)
+        self.assertEqual(times, [])
+        self.assertIn("Broken", error)
+
+
+class Calendar(unittest.TestCase):
+    def setUp(self):
+        self.store = board.people.Store(":memory:")
+        self.start = 1_796_601_600  # 2026-12-07 00:00 UTC, a Monday
+        self.now = self.start + 10 * HOUR
+        self.fake = AgentBoards({"bob": [
+            {"id": "t_1", "title": "Deploy", "status": "scheduled", "assignee": "default"},
+            {"id": "t_2", "title": "Refactor", "status": "running", "assignee": "default", "started_at": self.start + 9 * HOUR},
+            {"id": "t_3", "title": "Shipped", "status": "done", "assignee": "default",
+             "started_at": self.start + 2 * HOUR, "completed_at": self.start + 3 * HOUR},
+        ], "bitch": []})
+        self.fake.jobs = {"bitch": [
+            {"id": "j1", "name": "Morning brief", "schedule": {"kind": "cron", "expr": "0 8 * * 1-5"},
+             "schedule_display": "0 8 * * 1-5", "enabled": True, "next_run_at": "2026-12-08T08:00:00+00:00"},
+            {"id": "j2", "name": "Off", "schedule": {"kind": "cron", "expr": "0 * * * *"}, "enabled": False},
+        ]}
+        self.store.set_schedule("bob", "t_1", "at", self.start + 14 * HOUR, self.start + 15 * HOUR)
+        mine = self.store.create("jurre", {"title": "Renew passport"})
+        self.store.set_schedule("jurre", mine["id"], "due", self.start + 3 * 86400)
+        self.mine = mine["id"]
+        self.patches = [
+            mock.patch.object(board, "AGENTS", ["bitch", "bob"]),
+            mock.patch.object(board, "STORE", self.store),
+            mock.patch.object(board, "TOKEN", "read-token"),
+            mock.patch.object(board, "intake", self.fake),
+            mock.patch.object(board.time, "time", lambda: self.now),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_one_week(self):
+        status, payload = board.calendar({"from": [str(self.start)], "to": [str(self.start + 7 * 86400)]})
+        self.assertEqual(status, 200)
+        got = [(i["type"], i.get("kind"), i["board"], i["id"], i["start"], i["end"]) for i in payload["items"]]
+        jobs = [g for g in got if g[0] == "job"]
+        self.assertEqual([j[4] for j in jobs], [self.start + d * 86400 + 8 * HOUR for d in range(5)])
+        self.assertIn(("task", "at", "bob", "t_1", self.start + 14 * HOUR, self.start + 15 * HOUR), got)
+        self.assertIn(("task", "due", "jurre", self.mine, self.start + 3 * 86400, None), got)
+        # Runs: done from start to completion, running until now.
+        self.assertIn(("run", None, "bob", "t_3", self.start + 2 * HOUR, self.start + 3 * HOUR), got)
+        self.assertIn(("run", None, "bob", "t_2", self.start + 9 * HOUR, self.now), got)
+        self.assertEqual(payload["errors"], [])
+        mine = next(i for i in payload["items"] if i["id"] == self.mine)
+        self.assertEqual((mine["person"], mine["title"]), ("jurre", "Renew passport"))
+
+    def test_window_and_errors(self):
+        # ISO dates work; a window that misses everything is empty.
+        status, payload = board.calendar({"from": ["2026-12-20"], "to": ["2026-12-21"]})
+        self.assertEqual((status, [i for i in payload["items"] if i["type"] != "job"]), (200, []))
+        self.fake.down.add("bitch")
+        payload = board.calendar({"from": [str(self.start)], "to": [str(self.start + 86400)]})[1]
+        self.assertEqual(len(payload["errors"]), 1)
+        self.assertIn("bitch", payload["errors"][0])
+        for query in ({}, {"from": ["x"], "to": ["1"]}, {"from": ["10"], "to": ["5"]},
+                      {"from": ["0"], "to": [str(100 * 86400)]}):
+            with self.subTest(query=query):
+                self.assertEqual(board.calendar(query)[0], 400)
+
+
+class ScheduleHttp(unittest.TestCase):
+    """The routes: same-origin JSON, and the user in the log."""
+
+    def test_put_delete_and_calendar_routes(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+        calls = []
+        with mock.patch.object(board, "put_schedule", lambda *a: (calls.append(("put",) + a), (200, {"ok": True}))[1]), \
+                mock.patch.object(board, "delete_schedule", lambda *a: (calls.append(("delete",) + a), (200, {"ok": True}))[1]), \
+                mock.patch.object(board, "calendar", lambda q: (200, {"q": q})), \
+                mock.patch("builtins.print") as printed:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), board.Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            token = "x." + __import__("base64").urlsafe_b64encode(b'{"preferred_username":"jurre"}').decode().rstrip("=") + ".y"
+
+            def call(method, path, body=None, headers=None):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+                h = {"Authorization": f"Bearer {token}", **(headers or {})}
+                data = json.dumps(body).encode() if body is not None else None
+                conn.request(method, path, body=data, headers=h)
+                r = conn.getresponse()
+                return r.status, json.loads(r.read() or b"{}")
+
+            js = {"Content-Type": "application/json"}
+            try:
+                self.assertEqual(call("PUT", "/api/schedule/bob/t_1", {"kind": "at", "start": 1}, js)[0], 200)
+                self.assertEqual(call("PUT", "/api/schedule/bob/t_1", {"kind": "at", "start": 1},
+                                      {**js, "Sec-Fetch-Site": "cross-site"})[0], 403)
+                self.assertEqual(call("PUT", "/api/schedule/bob/t_1", {"kind": "at"}, {"Content-Type": "text/plain"})[0], 403)
+                self.assertEqual(call("DELETE", "/api/schedule/bob/t_1", None, js)[0], 200)
+                self.assertEqual(call("DELETE", "/api/schedule/bob/t_1")[0], 403)
+                self.assertEqual(call("PUT", "/api/schedule/Bob/t_1", {"kind": "at", "start": 1}, js)[0], 404)
+                self.assertEqual(call("GET", "/api/calendar?from=1&to=2"), (200, {"q": {"from": ["1"], "to": ["2"]}}))
+            finally:
+                server.shutdown()
+        self.assertEqual(calls, [("put", "bob", "t_1", {"kind": "at", "start": 1}, "jurre"), ("delete", "bob", "t_1", "jurre")])
+        logged = " ".join(str(c.args[0]) for c in printed.call_args_list)
+        self.assertIn("schedule bob/t_1 at 1 by jurre: 200", logged)
+        self.assertIn("unschedule bob/t_1 by jurre: 200", logged)
 
 
 if __name__ == "__main__":

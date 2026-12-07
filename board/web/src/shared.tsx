@@ -54,9 +54,12 @@ export function useNarrow(): boolean {
   return narrow;
 }
 
-// The page, from the address: #/sessions, else the board.
-export type Route = "board" | "sessions";
-const routeOf = (hash: string): Route => (hash.replace(/^#\/?/, "") === "sessions" ? "sessions" : "board");
+// The page, from the address: #/calendar, #/sessions, else the board.
+export type Route = "board" | "calendar" | "sessions";
+const routeOf = (hash: string): Route => {
+  const page = hash.replace(/^#\/?/, "");
+  return page === "sessions" || page === "calendar" ? page : "board";
+};
 
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => routeOf(location.hash));

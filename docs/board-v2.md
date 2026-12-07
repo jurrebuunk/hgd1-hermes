@@ -46,14 +46,28 @@ Across boards (anything ↔ bob) it is: create on the target board (same title,
 body, priority, tag; `idempotency_key = move:<agent>/<id>`), then archive the
 original. The card gets a new id; the dialog says where it came from.
 
-**Times are kept by the board**, because Hermes has no column for them: a small
-SQLite file on a PVC in `hermes-board` (`schedule(agent, task_id, kind at|due,
-start, end, created_by, updated_at)`), one replica, `Recreate` strategy.
-- `at` (start at): the board parks the task in `scheduled`. A ticker thread
-  (every 30 s) moves it to `ready` at its start; the agent then picks it up.
-  For a person's task, `ready` at start time is bitch's cue to remind.
+**Times are kept by the board**, because Hermes has no column for them: a
+`schedule` table in the people database (`board/people.py`), so it is backed up
+to S3 with people's boards: `schedule(board, task_id, kind at|due, start, end,
+created_by, updated_at, fired_at)`, one row per task, for agents' and people's
+tasks alike (since 0.9.0).
+- `at` (start at): the board parks the task in `scheduled` (from triage
+  through todo, since Hermes parks only from todo, ready, running or blocked).
+  A ticker thread (every 30 s) moves it to `ready` at its start, once
+  (`fired_at`); the agent then picks it up. For a person's task, `ready` at
+  start time is bitch's cue to remind. Moving a waiting task by hand drops its
+  start time; one moved by someone else (bitch's `agent-board`) before its
+  start is left where it is.
 - `due` (due by): only shown on the calendar; the task stays where it is.
-- Rows whose task is archived or gone are cleaned up by the ticker.
+  Changing a waiting `at` to `due`, or removing the time, puts it back in todo.
+- Rows whose task is archived or gone are cleaned up by the ticker (a board
+  that doesn't answer keeps its rows until it does).
+- A reassign to another board takes the time along (and parks the copy).
+- Cron jobs are expanded by a small parser in `board.py` (five fields, names,
+  ranges, steps, the `@daily` aliases; `interval` and `once` jobs too), not
+  `croniter`: the image stays plain Python and its tests run without pip. Cron
+  is read in the UTC offset of the job's `next_run_at` (the agent's zone), so
+  across a DST change a run may show an hour off.
 
 **Sessions are read through the intake sidecar**, so the board never holds an
 agent's API key. The sidecar returns an allowlist of fields; `preview`, system
@@ -88,10 +102,11 @@ time, since task runs don't record the session id.
   (person/agent/unassigned).
 - `POST /api/tasks` (create), `PATCH /api/tasks/<agent>/<id>` (assignee,
   priority, status), `POST /api/tasks/<agent>/<id>/reassign`.
-- `PUT|DELETE /api/schedule/<agent>/<id>`; the ticker thread.
+- `PUT|DELETE /api/schedule/<board>/<id>` (`{kind, start, end?}`, Unix
+  seconds); `POST /api/tasks` takes `when` too; the ticker thread.
 - `GET /api/calendar?from&to`: scheduled and due tasks, cron occurrences
-  (expanded with `croniter`, the image's first dependency), and run spans
-  (`started_at`→`completed_at`, or now while running).
+  (expanded by a small cron parser in `board.py`), and run spans
+  (`started_at`→`completed_at`, or now while running) of agents' tasks.
 - `GET /api/sessions?agent&offset`: merged per agent, plus live workers.
 - Writes keep the same-origin check; every write is logged with the user.
 
@@ -164,7 +179,13 @@ time, since task runs don't record the session id.
 3. **Board 0.7: people and assignees**, New task dialog, reassign. Also fixes
    #29: the Sessions cost stat is now "cost of today's sessions" (Hermes has
    no spend per day), with "+" while older pages may add to it.
-4. **Board 0.8: schedule store, Scheduled column, Calendar.**
+4. **Board 0.9.0: schedule store, Scheduled column, Calendar.** Times in the
+   people database's `schedule` table (backed up with it, so no PVC), the
+   ticker, `PUT|DELETE /api/schedule`, `GET /api/calendar`; a Scheduled column
+   and time chips on the board, When in the task panel and New task; the
+   Calendar page (week 06–22, all-day row, layers, "yours, no time yet" to drag
+   onto the week, details; phones: week strip and the day as a list). Day and
+   month views are left for later.
 5. **bitch** manages people's tasks (section 4).
 6. **CalDAV** for the iPhone (section 5).
 
@@ -193,4 +214,5 @@ time, since task runs don't record the session id.
   every agent's tasks or only their own and the shared ones?
 - Reminders: Matrix DM from bitch, or also something else?
 - CalDAV reach: does the iPhone always run WARP?
-- Schedule store: PVC is enough, or back it up to S3 like the agents' homes?
+- ~~Schedule store: PVC is enough, or back it up to S3?~~ Settled in 0.9.0:
+  it is a table in the people database, backed up to S3 with it.

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Avatar, Button, Drawer, Icon, Popover, type IconName } from "@flatwork-ui/react";
 import { PersonAvatar, boardText, personLabel, usernameOk, type Assignee, type Directory } from "./Assign";
 import { AGENT_STYLES, age, when } from "./shared";
+import { WhenFields, whenText, overdue, type Schedule, type When } from "./When";
 
 export type PanelTask = {
   id: string;
@@ -19,18 +20,21 @@ export type PanelTask = {
   completed_at: number | null;
   body: string | null;
   latest_summary: string | null;
+  // Its time on the board, if any (and if the board keeps times).
+  schedule?: Schedule | null;
 };
 
 // Resolve to the refusal, or null when it worked.
 export type MoveFn = (task: PanelTask, status: string) => Promise<string | null>;
 export type RemoveFn = (task: PanelTask) => Promise<string | null>;
 export type UpdateFn = (task: PanelTask, change: { assignee?: Assignee; priority?: number }) => Promise<string | null>;
+export type SetWhenFn = (task: PanelTask, when: When | null) => Promise<string | null>;
 
 // What each column means; columns Hermes adds later still show, plainly.
 export const STATUS_INFO: Record<string, { name: string; dot: string; hint: string; locked?: string }> = {
   triage: { name: "Triage", dot: "var(--fw-muted)", hint: "Waiting for someone to OK it" },
   todo: { name: "Todo", dot: "var(--fw-border-strong)", hint: "Planned, not started" },
-  scheduled: { name: "Scheduled", dot: "var(--fw-info)", hint: "Waits for its time", locked: "Needs a time" },
+  scheduled: { name: "Scheduled", dot: "var(--fw-info)", hint: "Waits for its time", locked: "Set a time under When" },
   ready: { name: "Ready", dot: "var(--fw-info)", hint: "Agent starts now; for people: doing it" },
   running: { name: "Running", dot: "var(--fw-accent)", hint: "The agent is on it", locked: "Only the agent sets this" },
   blocked: { name: "Blocked", dot: "var(--fw-error)", hint: "Stuck on something" },
@@ -273,6 +277,7 @@ export function TaskPanel({
   onMove,
   onRemove,
   onUpdate,
+  onSetWhen,
   onClose,
 }: {
   task: PanelTask | null;
@@ -283,10 +288,14 @@ export function TaskPanel({
   onMove: MoveFn;
   onRemove: RemoveFn;
   onUpdate: UpdateFn;
+  // Absent when the board keeps no times (no people database).
+  onSetWhen?: SetWhenFn;
   onClose: () => void;
 }) {
   // Desktop: which popover is open. Phones: which sheet is showing.
-  const [open, setOpen] = useState<"status" | "who" | null>(null);
+  const [open, setOpen] = useState<"status" | "who" | "when" | null>(null);
+  // The When picker's unsaved value: undefined while nothing changed.
+  const [draft, setDraft] = useState<{ when: When | null; valid: boolean } | undefined>(undefined);
   const [pending, setPending] = useState<Assignee | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -301,6 +310,7 @@ export function TaskPanel({
     lastKey.current = key;
     setOpen(null);
     setPending(null);
+    setDraft(undefined);
     setError(null);
     setDone(null);
     setConfirmingRemove(false);
@@ -373,6 +383,26 @@ export function TaskPanel({
     });
   };
 
+  const schedule: When | null = task.schedule
+    ? { kind: task.schedule.kind, start: task.schedule.start, end: task.schedule.end ?? null }
+    : null;
+  const saveWhen = async () => {
+    if (!onSetWhen || !draft || !draft.valid) return;
+    const next = draft.when;
+    const err = await act(() => onSetWhen(task, next), {
+      text: next ? `${next.kind === "at" ? "Starts" : "Due"}: ${whenText(next)}.` : "Time removed.",
+      run: () => onSetWhen({ ...task, schedule: next ? { ...next } : null }, schedule),
+    });
+    if (!err) {
+      setOpen(null);
+      setDraft(undefined);
+    }
+  };
+  const openWhen = (o: boolean) => {
+    setDraft(undefined);
+    setOpen(o ? "when" : null);
+  };
+
   const remove = async () => {
     setBusy(true);
     const err = await onRemove(task);
@@ -436,6 +466,39 @@ export function TaskPanel({
     </button>
   );
 
+  const late = schedule ? overdue(schedule, task.status) : false;
+  const whenButton = (
+    <button type="button" className="panel-row-btn" aria-haspopup="dialog" aria-expanded={open === "when"}
+      aria-label={`When: ${schedule ? whenText(schedule) : "no time"}`} onClick={() => openWhen(open !== "when")}>
+      <Icon name={schedule?.kind === "due" ? "flag" : schedule ? "schedule" : "calendar_add_on"} size={18}
+        className={late ? "when-late" : "panel-when-icon"} />
+      <span className="panel-option-text">
+        <span className={schedule ? "panel-strong" : "fw-t-muted"}>{schedule ? whenText(schedule) : "No time"}</span>
+        {schedule && (
+          <span className={`board-tiny ${late ? "when-late" : "fw-t-muted"}`}>
+            {schedule.kind === "at"
+              ? task.schedule?.fired_at ? "started at its time" : "start at · waits in Scheduled"
+              : late ? "due by · overdue" : "due by"}
+          </span>
+        )}
+      </span>
+      <Icon name={narrow ? "chevron_right" : "keyboard_arrow_down"} size={18} className="panel-chevron" />
+    </button>
+  );
+  const whenPicker = (
+    <div className="panel-when">
+      <WhenFields value={schedule} idPrefix={`when-${task.id}`} onChange={(w, valid) => setDraft({ when: w, valid })} />
+      <div className="panel-confirm-actions">
+        <Button variant="secondary" size={narrow ? "lg" : "sm"} disabled={busy} onClick={() => openWhen(false)}>
+          Cancel
+        </Button>
+        <Button size={narrow ? "lg" : "sm"} loading={busy} disabled={!draft || !draft.valid} onClick={saveWhen}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+
   const assigneeList = (
     <AssigneeList
       dir={dir}
@@ -454,10 +517,12 @@ export function TaskPanel({
         <Button variant="ghost" iconOnly size="lg" aria-label="Back" onClick={() => (pending ? setPending(null) : setOpen(null))}>
           <Icon name="arrow_back" />
         </Button>
-        <span className="panel-strong">{open === "status" ? "Status" : "Assign to"}</span>
+        <span className="panel-strong">{open === "status" ? "Status" : open === "when" ? "When" : "Assign to"}</span>
       </div>
       {open === "status" ? (
         <StatusList statuses={statuses} current={task.status} onPick={pickStatus} />
+      ) : open === "when" ? (
+        whenPicker
       ) : pending ? (
         moveConfirm
       ) : (
@@ -542,6 +607,16 @@ export function TaskPanel({
                 </Popover>
               )}
             </Row>
+            {onSetWhen && (
+              <Row label="When">
+                {narrow ? whenButton : (
+                  <Popover trigger={whenButton} open={open === "when"} onOpenChange={openWhen} label="When"
+                    className="panel-pop panel-pop-wide">
+                    {whenPicker}
+                  </Popover>
+                )}
+              </Row>
+            )}
             <Row label="Priority">
               <div className="panel-prio-row">
                 <PriorityButtons value={priority} onChange={pickPriority} disabled={busy} />
