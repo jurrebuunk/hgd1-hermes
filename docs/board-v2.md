@@ -146,8 +146,10 @@ time, since task runs don't record the session id.
 
 0. **Check assumptions** (done 2026-12-07, results below).
 1. **Intake** routes and tokens (section 1). Restart agents after (the sidecar
-   reads tokens at start). Done in the same PR as phase 0.
-2. **Board 0.6: Sessions page** + header nav. Read only, lowest risk.
+   reads tokens at start). Done: PR #27, merged 2026-12-07.
+2. **Board 0.6: Sessions page** + header nav. Read only, lowest risk. The
+   "all time" count in the design isn't shown: Hermes has no session count,
+   so the page shows working, started today and cost today instead.
 3. **Board 0.7: people and assignees**, New task dialog, reassign.
 4. **Board 0.8: schedule store, Scheduled column, Calendar.**
 5. **bitch** manages people's tasks (section 4).

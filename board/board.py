@@ -11,6 +11,10 @@ built into DIST. See README.md.
   GET /            the page (DIST/index.html), and its files under /assets/
   GET /api/board   {agents: [...], columns: [...], tasks: [...]}
   GET /api/me      {name, username, email, picture}: who is signed in
+  GET /api/sessions[?agent=&offset=]  {agents: [{name, ok, error, sessions,
+                   has_more, offset}], now}: each agent's sessions, metadata
+                   only, with a state (working, idle, ended) and, for a
+                   running board task, its task id
   POST /api/tasks/<agent>/<id>/status  {"status": ...}: move a card
                                         ("archived" removes it from the board)
   GET /healthz     liveness
@@ -21,6 +25,7 @@ import json
 import mimetypes
 import os
 import re
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +49,17 @@ FIELDS = (
 MAX_TEXT = 4000
 # Removed cards: never shown, even if an agent's board lists them.
 HIDDEN = {"archived"}
+# Sessions: one page per agent; the intake already keeps message text in the pod.
+SESSION_PAGE = 50
+SESSION_FIELDS = (
+    "id", "source", "title", "model", "started_at", "ended_at", "end_reason",
+    "last_active", "message_count", "tool_call_count", "input_tokens",
+    "output_tokens", "estimated_cost_usd", "actual_cost_usd", "parent_session_id",
+)
+# Active this recently: the agent is working in it now.
+WORKING_SECONDS = 90
+# A board task's worker session starts within this long of its run.
+WORKER_MATCH_SECONDS = 600
 
 
 def intake(agent, method, path, token, body=None):
@@ -116,6 +132,56 @@ def merged():
                 card["agent"] = agent
                 tasks.append(card)
     return {"agents": agents, "columns": columns, "tasks": tasks}
+
+
+def session_state(session, workers, now):
+    """(state, task_id): working, idle or ended, and the board task a
+    working kanban session belongs to. A task run doesn't record its session,
+    so a worker is matched by title and start time."""
+    task = None
+    if session.get("source") == "kanban":
+        for w in workers:
+            if (w.get("task_title") == session.get("title")
+                    and abs((w.get("started_at") or 0) - (session.get("started_at") or 0)) < WORKER_MATCH_SECONDS):
+                task = w.get("task_id")
+                break
+    last = session.get("last_active") or 0
+    if task or (not session.get("ended_at") and now - last < WORKING_SECONDS):
+        return "working", task
+    # API sessions never end in Hermes; only worker sessions get an ended_at.
+    return ("ended" if session.get("ended_at") else "idle"), None
+
+
+def read_sessions(agent, offset, now):
+    status, payload = intake(agent, "GET", f"/sessions?limit={SESSION_PAGE}&offset={offset}", TOKEN)
+    if status != 200:
+        error = payload if status is None else f"HTTP {status}: {payload.get('error', '')}"
+        return {"name": agent, "ok": False, "error": str(error)[:200], "sessions": [], "has_more": False, "offset": offset}
+    # Without workers, kanban sessions only show as working by their activity.
+    wstatus, wpayload = intake(agent, "GET", "/workers", TOKEN)
+    workers = wpayload.get("workers", []) if wstatus == 200 else []
+    sessions = []
+    for raw in payload.get("sessions", []):
+        session = {k: raw.get(k) for k in SESSION_FIELDS}
+        session["state"], session["task_id"] = session_state(session, workers, now)
+        sessions.append(session)
+    return {"name": agent, "ok": True, "error": None, "sessions": sessions,
+            "has_more": bool(payload.get("has_more")), "offset": offset}
+
+
+def all_sessions(query):
+    """GET /api/sessions: every agent's first page, or one agent's page at offset."""
+    agent = query.get("agent", [""])[-1]
+    raw_offset = query.get("offset", ["0"])[-1]
+    if agent and agent not in AGENTS:
+        return 404, {"error": f"unknown agent {agent}"}
+    if not raw_offset.isdigit() or int(raw_offset) > 1_000_000:
+        return 400, {"error": "offset must be a whole number"}
+    now = time.time()
+    names = [agent] if agent else AGENTS
+    with ThreadPoolExecutor(max_workers=max(1, len(names))) as pool:
+        agents = list(pool.map(lambda a: read_sessions(a, int(raw_offset), now), names))
+    return 200, {"agents": agents, "now": now}
 
 
 def me(authorization):
@@ -208,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
             self.static("index.html", "no-store")
         elif path.startswith("/assets/"):
             self.static(path.lstrip("/"), "public, max-age=31536000, immutable")
+        elif path == "/api/sessions":
+            status, payload = all_sessions(urllib.parse.parse_qs(self.path.partition("?")[2]))
+            self.send(status, "application/json", json.dumps(payload).encode())
         elif path == "/api/me":
             self.send(200, "application/json", json.dumps(me(self.headers.get("Authorization", ""))).encode())
         elif self.path == "/api/board":

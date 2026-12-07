@@ -64,7 +64,11 @@ to another column (or use Move in its dialog) to move it, e.g. from triage to
 ready so the agent starts on it. **Remove from board** in a card's dialog
 (after a confirmation) archives the task on its agent's board: Hermes keeps it,
 but its board, and so this one, leaves archived tasks out (`hermes kanban list
---archived` on the agent still lists them). Tests: `npm test` in `board/web` and
+--archived` on the agent still lists them). **Sessions** (`#/sessions`) lists
+every agent's sessions, metadata only, and which ones it is working in now
+(active in the last 90 s, or a running board task's worker); "Show older"
+pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,
+which reads each agent's `/sessions` and `/workers` from its intake. Tests: `npm test` in `board/web` and
 `python3 board/test_board.py`; the image build and CI run both.
 `deploy/board/` (namespace `hermes-board`) is OAuth2 Proxy in front of the
 board on loopback: image `ghcr.io/jurrebuunk/hgd1-hermes-board`, built from

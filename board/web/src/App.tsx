@@ -21,6 +21,8 @@ import {
   TopNav,
   type BadgeTone,
 } from "@flatwork-ui/react";
+import { SessionsPage, workingCount, type SessionsData } from "./Sessions";
+import { AgentAvatar, age, initials, useNarrow, useRoute, when } from "./shared";
 
 // GET /api/board (board.py): every agent's board, merged.
 type Agent = { name: string; ok: boolean; error: string | null };
@@ -46,12 +48,12 @@ type Board = { agents: Agent[]; columns: string[]; tasks: Task[] };
 type User = { name: string; username: string; email: string; picture: string };
 
 const REFRESH_MS = 15000;
+// Sessions change slower, and the nav's "live" count needs no more.
+const SESSIONS_REFRESH_MS = 30000;
 // Moves a card; resolves to the refusal, or null when it moved.
 type MoveFn = (task: Task, status: string) => Promise<string | null>;
 // Removes a card from the board; resolves to the refusal, or null when it's gone.
 type RemoveFn = (task: Task) => Promise<string | null>;
-// Phones get the mobile design: status tabs and one list, no drag and drop.
-const narrowQuery = "(max-width: 720px)";
 // Columns a card can be moved to (board.py and the intake allow the same).
 // Not running (only an agent's dispatcher claims) or scheduled (needs a time).
 const MOVABLE = new Set(["triage", "todo", "ready", "review", "blocked", "done"]);
@@ -74,37 +76,7 @@ const DOTS: Record<string, string> = {
   done: "var(--fw-success)",
 };
 
-// One look per agent, in AGENTS order: the first filled with the accent, the
-// rest outlined in a status colour, so agents with the same initial differ.
-const AGENT_STYLES = [
-  { background: "var(--fw-accent)", borderColor: "var(--fw-accent)", color: "var(--fw-on-accent)" },
-  { background: "var(--fw-surface-2)", borderColor: "var(--fw-border-strong)", color: "var(--fw-heading)" },
-  { background: "var(--fw-info-bg)", borderColor: "var(--fw-info-border)", color: "var(--fw-heading)" },
-  { background: "var(--fw-success-bg)", borderColor: "var(--fw-success-border)", color: "var(--fw-heading)" },
-  { background: "var(--fw-warning-bg)", borderColor: "var(--fw-warning-border)", color: "var(--fw-heading)" },
-];
-
 const columnName = (s: string) => s.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
-
-function initials(name: string): string {
-  return name
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
-}
-
-function age(ts: number | null): string {
-  if (!ts) return "";
-  const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
-
-const when = (ts: number | null) => (ts ? new Date(ts * 1000).toLocaleString() : "");
 
 // Hermes dispatches higher priorities first; 0 is the default, so no badge.
 function priorityTone(p: number): BadgeTone {
@@ -139,25 +111,6 @@ function saveMode(m: string) {
   } catch {
     // not remembered, that's all
   }
-}
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => matchMedia(narrowQuery).matches);
-  useEffect(() => {
-    const mq = matchMedia(narrowQuery);
-    const update = () => setNarrow(mq.matches);
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-  return narrow;
-}
-
-function AgentAvatar({ agent, index, size }: { agent: string; index: number; size?: "sm" | "md" }) {
-  return (
-    <Avatar size={size ?? "sm"} aria-hidden="true" style={AGENT_STYLES[index % AGENT_STYLES.length]}>
-      {agent.slice(0, 1).toUpperCase()}
-    </Avatar>
-  );
 }
 
 function TaskCard({
@@ -427,6 +380,9 @@ export function App() {
   // can still list the card; it stays hidden until a read that started after.
   const [removed, setRemoved] = useState<Map<string, number>>(new Map());
   const narrow = useNarrow();
+  const route = useRoute();
+  const [sessions, setSessions] = useState<SessionsData | null>(null);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
   // The status tab on phones; none picked yet means the first busy one.
   const [tab, setTab] = useState<string | null>(null);
 
@@ -459,6 +415,27 @@ export function App() {
     const t = setInterval(() => !document.hidden && refresh(), REFRESH_MS);
     return () => clearInterval(t);
   }, [refresh]);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const r = await fetch("api/sessions", { cache: "no-store", credentials: "same-origin" });
+      if (r.redirected || r.status === 401 || r.status === 403) {
+        location.reload();
+        return;
+      }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      setSessions(await r.json());
+      setSessionsError(null);
+    } catch (e) {
+      setSessionsError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshSessions();
+    const t = setInterval(() => !document.hidden && refreshSessions(), SESSIONS_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [refreshSessions]);
 
   useEffect(() => {
     fetch("api/me", { credentials: "same-origin" })
@@ -589,6 +566,8 @@ export function App() {
     />
   );
 
+  const live = workingCount(sessions);
+
   const toggleMode = () => {
     const next = mode === "dark" ? "light" : "dark";
     setMode(next);
@@ -599,10 +578,11 @@ export function App() {
     <FlatworkRoot mode={mode} className="board-root">
       <TopNav
         brand={
-          <Brand href="./" mark={<Icon name="view_kanban" size={16} />}>
-            Agent board
+          <Brand href="#/" mark={<Icon name="view_kanban" size={16} />}>
+            Kanban
           </Brand>
         }
+        navLabel="Pages"
         end={
           <div className="board-nav-end">
             <span className="fw-t-mono fw-t-muted board-small board-hide-narrow">
@@ -629,7 +609,13 @@ export function App() {
             {userName && <UserAvatar name={userName} picture={user?.picture ?? ""} />}
           </div>
         }
-      />
+      >
+        {!narrow && <PageLinks route={route} live={live} />}
+      </TopNav>
+
+      {route === "sessions" ? (
+        <SessionsPage data={sessions} error={sessionsError} agentIndex={agentIndex} narrow={narrow} />
+      ) : (
 
       <main className="board-main">
         <div className="board-head">
@@ -759,6 +745,13 @@ export function App() {
           </div>
         )}
       </main>
+      )}
+
+      {narrow && (
+        <nav className="board-bottom-nav" aria-label="Pages">
+          <PageLinks route={route} live={live} />
+        </nav>
+      )}
 
       <TaskDialog
         task={open}
@@ -769,6 +762,23 @@ export function App() {
         onClose={() => setOpen(null)}
       />
     </FlatworkRoot>
+  );
+}
+
+// Board and Sessions, in the top bar or (on phones) the bottom tab bar.
+function PageLinks({ route, live }: { route: string; live: number }) {
+  return (
+    <>
+      <a href="#/" aria-current={route === "board" ? "page" : undefined}>
+        <Icon name="view_kanban" size={18} />
+        Board
+      </a>
+      <a href="#/sessions" aria-current={route === "sessions" ? "page" : undefined}>
+        <Icon name="forum" size={18} />
+        Sessions
+        {live > 0 && <Badge tone="accent">{live} live</Badge>}
+      </a>
+    </>
   );
 }
 
