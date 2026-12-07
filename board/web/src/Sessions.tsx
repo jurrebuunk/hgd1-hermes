@@ -93,10 +93,12 @@ function tokens(s: Session): string {
 const costOf = (s: Session) => s.actual_cost_usd ?? s.estimated_cost_usd;
 const money = (n: number | null) => (n === null || n === undefined ? "—" : `$${n.toFixed(2)}`);
 
-function duration(from: number | null, now: number): string {
-  if (!from) return "";
-  const m = Math.max(1, Math.round((now - from) / 60));
-  return m < 60 ? `for ${m} min` : `for ${Math.floor(m / 60)} h ${m % 60} min`;
+// Hermes reports a session, not its runs: how recently it moved is what
+// "working" means here, not how long the session has been open.
+function activeText(last: number | null, now: number): string {
+  if (!last) return "active";
+  const s = Math.max(0, Math.round(now - last));
+  return s < 60 ? `active ${s}s ago` : `active ${Math.round(s / 60)}m ago`;
 }
 
 type Older = { sessions: Session[]; next: number; more: boolean; loading: boolean; error: string | null };
@@ -265,7 +267,9 @@ export function SessionsPage({
                     <span className="sessions-live-top">
                       <Spinner aria-hidden="true" />
                       <span className="sessions-live-label">Working now</span>
-                      <span className="fw-t-mono fw-t-muted board-tiny sessions-push">{duration(s.started_at, now)}</span>
+                      <span className="fw-t-mono fw-t-muted board-tiny sessions-push" title={when(s.started_at)}>
+                        {activeText(s.last_active, now)} · open since {shortTime(s.started_at)}
+                      </span>
                     </span>
                     <span className="sessions-live-title">{s.title || "(untitled)"}</span>
                     <span className="sessions-live-meta">

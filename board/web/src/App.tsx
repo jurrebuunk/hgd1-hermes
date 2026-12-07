@@ -3,15 +3,13 @@ import {
   Alert,
   Avatar,
   Badge,
-  Brand,
   Button,
-  ButtonLink,
   Card,
-  DescriptionList,
-  Dialog,
+  DropdownMenu,
   FlatworkRoot,
+  MenuItem,
+  MenuLabel,
   Icon,
-  Input,
   Progress,
   SegmentedControl,
   Select,
@@ -19,22 +17,16 @@ import {
   TabList,
   TabPanel,
   Tabs,
-  TopNav,
   type BadgeTone,
 } from "@flatwork-ui/react";
+import { TaskPanel } from "./TaskPanel";
+import { NewTaskDialog, type CreateFn } from "./NewTask";
 import { SessionsPage, workingCount, type SessionsData } from "./Sessions";
 import { AgentAvatar, age, initials, useNarrow, useRoute, when } from "./shared";
 import {
   AssigneeLabel,
-  AssigneeSelect,
-  NewTaskDialog,
-  OTHER,
-  PRIORITIES,
   PersonAvatar,
-  assigneeOf,
-  usernameOk,
   type Assignee,
-  type CreateFn,
   type Directory,
 } from "./Assign";
 
@@ -66,10 +58,6 @@ type User = { name: string; username: string; email: string; picture: string };
 const REFRESH_MS = 15000;
 // Sessions change slower, and the nav's "live" count needs no more.
 const SESSIONS_REFRESH_MS = 30000;
-// Moves a card; resolves to the refusal, or null when it moved.
-type MoveFn = (task: Task, status: string) => Promise<string | null>;
-// Removes a card from the board; resolves to the refusal, or null when it's gone.
-type RemoveFn = (task: Task) => Promise<string | null>;
 // Changes a card's assignee or priority; resolves to the refusal, or null.
 type UpdateFn = (task: Task, change: { assignee?: Assignee; priority?: number }) => Promise<string | null>;
 // Columns a card can be moved to (board.py and the intake allow the same).
@@ -212,313 +200,6 @@ function TaskCard({
   );
 }
 
-// The task's status as a picker: choosing another column moves the card
-// right away, the same as dragging it. Columns a card can't be moved to
-// (running, scheduled) show, but can't be picked.
-function StatusPicker({
-  task,
-  columns,
-  onMove,
-  onRefused,
-}: {
-  task: Task;
-  columns: string[];
-  onMove: MoveFn;
-  onRefused: (reason: string | null) => void;
-}) {
-  const [status, setStatus] = useState(task.status);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setStatus(task.status), [task.agent, task.id, task.status]);
-  const options = columns.includes(task.status) ? columns : [task.status, ...columns];
-  return (
-    <div className="board-status">
-      <div className="board-status-row">
-        <span className="board-dot" style={{ background: DOTS[status] ?? "var(--fw-muted)" }} />
-        <Select
-          aria-label="Change status"
-          value={status}
-          disabled={busy}
-          onChange={async (e) => {
-            const next = e.target.value;
-            const before = status;
-            setStatus(next);
-            onRefused(null);
-            setBusy(true);
-            const err = await onMove(task, next);
-            setBusy(false);
-            if (err) {
-              setStatus(before);
-              onRefused(err);
-            }
-          }}
-        >
-          {options.map((c) => (
-            <option key={c} value={c} disabled={c !== status && !MOVABLE.has(c)}>
-              {columnName(c)}
-              {c !== status && !MOVABLE.has(c) ? " (set by the agent)" : ""}
-            </option>
-          ))}
-        </Select>
-      </div>
-    </div>
-  );
-}
-
-const valueOfTarget = (a: Assignee) => `${a.kind}:${a.name}`;
-
-// Who the task is for, as a picker: another agent (or a person, when it's an
-// agent's own task on another board) means a new task there; the dialog says so.
-function AssigneePicker({ task, dir, onUpdate }: { task: Task; dir: Directory; onUpdate: UpdateFn }) {
-  const current = task.person ? `person:${task.person}` : `agent:${task.agent}`;
-  const [value, setValue] = useState(current);
-  const [other, setOther] = useState("");
-  // A typed username waits for Assign; on another board, then for Move it.
-  const [otherPicked, setOtherPicked] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    setValue(current);
-    setOther("");
-    setOtherPicked(false);
-    setError(null);
-  }, [task.agent, task.id, current]);
-  const save = async (to: Assignee) => {
-    setBusy(true);
-    setError(null);
-    const err = await onUpdate(task, { assignee: to });
-    setBusy(false);
-    if (err) {
-      setValue(current);
-      setOtherPicked(false);
-      setError(err);
-    }
-  };
-  const board = (a: Assignee) => (a.kind === "agent" ? a.name : dir.peopleBoard);
-  // The chosen assignee: from the list, or the typed username once Assign is clicked.
-  const target: Assignee | null =
-    value === OTHER ? (otherPicked && usernameOk(other) ? { kind: "person", name: other } : null) : assigneeOf(value);
-  const moves = target !== null && board(target) !== task.agent && valueOfTarget(target) !== current;
-  const cancel = () => {
-    setValue(current);
-    setOther("");
-    setOtherPicked(false);
-  };
-  return (
-    <div className="board-status">
-      <AssigneeSelect
-        dir={{ ...dir, people: task.person ? [...dir.people, task.person] : dir.people }}
-        value={value}
-        disabled={busy}
-        label="Assignee"
-        onChange={(next) => {
-          setValue(next);
-          setOtherPicked(false);
-          const to = assigneeOf(next);
-          // Same board: right away. Another board asks first (below).
-          if (to && next !== current && board(to) === task.agent) save(to);
-        }}
-      />
-      {value === OTHER && !otherPicked && (
-        <div className="board-status-row">
-          <Input mono aria-label="Username" placeholder="username" value={other} onChange={(e) => setOther(e.target.value.trim())} />
-          <Button
-            size="sm"
-            disabled={!usernameOk(other) || busy}
-            onClick={() => {
-              const to: Assignee = { kind: "person", name: other };
-              if (board(to) === task.agent) save(to);
-              else setOtherPicked(true);
-            }}
-          >
-            Assign
-          </Button>
-        </div>
-      )}
-      {moves && target && (
-        <Alert tone="warning" title={`Move to ${board(target)}'s board?`}>
-          {board(target)} gets a new task for {target.name} with the same title, description, tag and priority, and this
-          one is archived on {task.agent}'s board.
-          {task.status === "running" ? ` ${task.agent} stops working on it.` : ""}
-          <span className="board-status-row">
-            <Button size="sm" loading={busy} onClick={() => save(target)}>
-              Move it
-            </Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={cancel}>
-              Cancel
-            </Button>
-          </span>
-        </Alert>
-      )}
-      {error && (
-        <Alert tone="error" title="Couldn't change the assignee" onDismiss={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-    </div>
-  );
-}
-
-function PriorityPicker({ task, onUpdate }: { task: Task; onUpdate: UpdateFn }) {
-  const [value, setValue] = useState(task.priority ?? 0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setValue(task.priority ?? 0), [task.agent, task.id, task.priority]);
-  const known = PRIORITIES.some(([v]) => v === value) ? PRIORITIES : [...PRIORITIES, [value, `P${value}`] as [number, string]];
-  return (
-    <div className="board-status">
-      <Select
-        aria-label="Priority"
-        value={value}
-        disabled={busy}
-        onChange={async (e) => {
-          const next = Number(e.target.value);
-          const before = value;
-          setValue(next);
-          setBusy(true);
-          setError(null);
-          const err = await onUpdate(task, { priority: next });
-          setBusy(false);
-          if (err) {
-            setValue(before);
-            setError(err);
-          }
-        }}
-      >
-        {known.map(([v, label]) => (
-          <option key={v} value={v}>
-            {label}
-          </option>
-        ))}
-      </Select>
-      {error && (
-        <Alert tone="error" title="Couldn't change the priority" onDismiss={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-    </div>
-  );
-}
-
-function TaskDialog({
-  task,
-  columns,
-  dir,
-  onMove,
-  onRemove,
-  onUpdate,
-  onClose,
-}: {
-  task: Task | null;
-  columns: string[];
-  dir: Directory;
-  onMove: MoveFn;
-  onRemove: RemoveFn;
-  onUpdate: UpdateFn;
-  onClose: () => void;
-}) {
-  const [refused, setRefused] = useState<string | null>(null);
-  // Remove asks first; the card stays until its agent's board has archived it.
-  const [confirming, setConfirming] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
-  useEffect(() => {
-    setRefused(null);
-    setConfirming(false);
-    setRemoving(false);
-    setRemoveError(null);
-  }, [task?.agent, task?.id]);
-  const remove = async () => {
-    if (!task) return;
-    setRemoveError(null);
-    setRemoving(true);
-    const err = await onRemove(task);
-    setRemoving(false);
-    if (err) {
-      setConfirming(false);
-      setRemoveError(err);
-    }
-    // Removed: App closes the dialog.
-  };
-  const footer = !task ? undefined : confirming ? (
-    <>
-      <Button variant="secondary" disabled={removing} onClick={() => setConfirming(false)}>
-        Cancel
-      </Button>
-      <Button variant="danger" loading={removing} leadingIcon={<Icon name="delete" />} onClick={remove}>
-        Remove
-      </Button>
-    </>
-  ) : (
-    <Button
-      variant="danger"
-      leadingIcon={<Icon name="delete" />}
-      onClick={() => {
-        setRemoveError(null);
-        setConfirming(true);
-      }}
-    >
-      Remove from board
-    </Button>
-  );
-  const items = task
-    ? [
-        {
-          term: "Status",
-          value: <StatusPicker task={task} columns={columns} onMove={onMove} onRefused={setRefused} />,
-        },
-        { term: "Assignee", value: <AssigneePicker task={task} dir={dir} onUpdate={onUpdate} /> },
-        { term: "Priority", value: <PriorityPicker task={task} onUpdate={onUpdate} /> },
-        ...(task.person ? [{ term: "Kept by", value: task.agent }] : []),
-        ...(task.tenant ? [{ term: "Tag", value: task.tenant, mono: true }] : []),
-        ...(task.created_at ? [{ term: "Created", value: when(task.created_at) }] : []),
-        ...(task.started_at ? [{ term: "Started", value: when(task.started_at) }] : []),
-        ...(task.completed_at ? [{ term: "Completed", value: when(task.completed_at) }] : []),
-      ]
-    : [];
-  return (
-    <Dialog
-      open={task !== null}
-      onClose={onClose}
-      title={task?.title || "(untitled)"}
-      subtitle={task ? `${task.agent}'s board · ${task.id}` : undefined}
-      footer={footer}
-    >
-      {task && (
-        <div className="board-detail">
-          {confirming && (
-            <Alert tone="warning" title="Remove this task from the board?">
-              {task.title || task.id} is archived on {task.agent}'s board and no longer shows here.
-              {task.status === "running" ? ` ${task.agent} stops working on it.` : ""}
-            </Alert>
-          )}
-          {removeError && (
-            <Alert tone="error" title="Couldn't remove the task" onDismiss={() => setRemoveError(null)}>
-              {removeError}
-            </Alert>
-          )}
-          <DescriptionList items={items} />
-          {refused && (
-            <Alert tone="error" title="Move refused" onDismiss={() => setRefused(null)}>
-              {refused}
-            </Alert>
-          )}
-          {task.body && (
-            <section>
-              <h3 className="fw-t-label">Description</h3>
-              <pre className="board-pre">{task.body}</pre>
-            </section>
-          )}
-          {task.latest_summary && (
-            <section>
-              <h3 className="fw-t-label">Latest summary</h3>
-              <pre className="board-pre">{task.latest_summary}</pre>
-            </section>
-          )}
-        </div>
-      )}
-    </Dialog>
-  );
-}
 
 export function App() {
   const [mode, setMode] = useState(loadMode);
@@ -812,47 +493,54 @@ export function App() {
 
   return (
     <FlatworkRoot mode={mode} className="board-root">
-      <TopNav
-        brand={
-          <Brand href="#/" mark={<Icon name="view_kanban" size={16} />}>
-            Kanban
-          </Brand>
-        }
-        navLabel="Pages"
-        end={
-          <div className="board-nav-end">
-            {!narrow && agents.length > 0 && (
-              <Button leadingIcon={<Icon name="add" />} onClick={() => setCreating(true)}>
-                New task
-              </Button>
-            )}
-            <span className="fw-t-mono fw-t-muted board-small board-hide-narrow">
-              {agents.length} {agents.length === 1 ? "agent" : "agents"}
-              {updated && ` · updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+      <header className="app-header">
+        <div className="app-header-start">
+          <a
+            className="app-brand"
+            href="#/"
+            title={updated ? `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : undefined}
+          >
+            <span className="fw-logo-mark">
+              <Icon name="view_kanban" size={16} />
             </span>
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              onClick={toggleMode}
-            >
-              <Icon name={mode === "dark" ? "light_mode" : "dark_mode"} />
+            Kanban
+          </a>
+          {!narrow && (
+            <nav aria-label="Pages" className="app-nav">
+              <PageLinks route={route} live={live} itemClass="fw-nav-item" />
+            </nav>
+          )}
+        </div>
+        <div className="app-header-end">
+          {!narrow && agents.length > 0 && (
+            <Button variant="primary" leadingIcon={<Icon name="add" />} onClick={() => setCreating(true)}>
+              New task
             </Button>
-            {narrow ? (
-              <ButtonLink variant="ghost" iconOnly href="oauth2/sign_out" aria-label="Log out">
-                <Icon name="logout" />
-              </ButtonLink>
-            ) : (
-              <ButtonLink variant="secondary" href="oauth2/sign_out" leadingIcon={<Icon name="logout" />}>
-                Log out
-              </ButtonLink>
-            )}
-            {userName && <UserAvatar name={userName} picture={user?.picture ?? ""} />}
-          </div>
-        }
-      >
-        {!narrow && <PageLinks route={route} live={live} />}
-      </TopNav>
+          )}
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            onClick={toggleMode}
+          >
+            <Icon name={mode === "dark" ? "light_mode" : "dark_mode"} />
+          </Button>
+          <DropdownMenu
+            alignEnd
+            label="Account"
+            trigger={
+              <button type="button" className="app-avatar-btn" aria-label={userName ? `${userName}: account` : "Account"}>
+                <UserAvatar name={userName || "?"} picture={user?.picture ?? ""} />
+              </button>
+            }
+          >
+            {userName && <MenuLabel>{user?.email || userName}</MenuLabel>}
+            <MenuItem icon={<Icon name="logout" />} onClick={() => location.assign("oauth2/sign_out")}>
+              Log out
+            </MenuItem>
+          </DropdownMenu>
+        </div>
+      </header>
 
       {route === "sessions" ? (
         <SessionsPage data={sessions} error={sessionsError} agentIndex={agentIndex} narrow={narrow} />
@@ -1008,32 +696,38 @@ export function App() {
         </Button>
       )}
 
-      <TaskDialog
+      <TaskPanel
         task={open}
         columns={columns}
         dir={dir}
-        onMove={moveTask}
-        onRemove={removeTask}
-        onUpdate={updateTask}
+        picture={me.picture}
+        narrow={narrow}
+        onMove={(t, status) => moveTask(t as Task, status)}
+        onRemove={(t) => removeTask(t as Task)}
+        onUpdate={(t, change) => updateTask(t as Task, change)}
         onClose={() => setOpen(null)}
       />
-      <NewTaskDialog open={creating} dir={dir} onCreate={createTask} onClose={() => setCreating(false)} />
+      <NewTaskDialog open={creating} dir={dir} picture={me.picture} onCreate={createTask} onClose={() => setCreating(false)} />
     </FlatworkRoot>
   );
 }
 
 // Board and Sessions, in the top bar or (on phones) the bottom tab bar.
-function PageLinks({ route, live }: { route: string; live: number }) {
+function PageLinks({ route, live, itemClass }: { route: string; live: number; itemClass?: string }) {
   return (
     <>
-      <a href="#/" aria-current={route === "board" ? "page" : undefined}>
+      <a className={itemClass} href="#/" aria-current={route === "board" ? "page" : undefined}>
         <Icon name="view_kanban" size={18} />
         Board
       </a>
-      <a href="#/sessions" aria-current={route === "sessions" ? "page" : undefined}>
+      <a className={itemClass} href="#/sessions" aria-current={route === "sessions" ? "page" : undefined}>
         <Icon name="forum" size={18} />
         Sessions
-        {live > 0 && <Badge tone="accent">{live} live</Badge>}
+        {live > 0 && (
+          <Badge tone="accent" className="app-live">
+            {live} live
+          </Badge>
+        )}
       </a>
     </>
   );
