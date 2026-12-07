@@ -229,8 +229,10 @@ def update(agent, task_id, body):
     if status != 200:
         return status, {"error": refusal(payload, status)}
     old = payload.get("task") or {}
+    # The key names the target too: a retry of this move returns its copy,
+    # a move of the same original to someone else makes a new one.
     new = {"title": old.get("title") or task_id, "assignee": assignee,
-           "idempotency_key": f"move:{agent}/{task_id}"}
+           "idempotency_key": f"move:{agent}/{task_id}->{to_agent}/{assignee}"}
     if old.get("body"):
         new["body"] = old["body"]
     if old.get("tenant"):
@@ -244,6 +246,10 @@ def update(agent, task_id, body):
     if status not in (200, 201):
         return status, {"error": refusal(payload, status)}
     task = payload.get("task") or {}
+    # Never archive the original unless the copy is for whom it was asked.
+    if task.get("assignee") != assignee:
+        return 409, {"error": f"the copy on {to_agent} ({task.get('id')}) is assigned to "
+                              f"{task.get('assignee')!r}, not {assignee!r}; the original is left as it is"}
     result = {"ok": True, "agent": to_agent, "task": {"id": task.get("id"), "status": task.get("status")},
               "moved_from": f"{agent}/{task_id}"}
     status, payload = intake(agent, "PATCH", f"/tasks/{task_id}", MOVE_TOKEN, {"status": "archived"})

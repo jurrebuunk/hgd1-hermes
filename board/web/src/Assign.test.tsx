@@ -153,6 +153,35 @@ describe("people and agents", () => {
     expect(screen.getByText("Bump flatwork moved to bitch's board as t_7.")).toBeTruthy();
   });
 
+  it("asks before moving to another board for a typed username too", async () => {
+    const posts = server({
+      "api/tasks/bob/t_2": { ok: true, agent: "bitch", task: { id: "t_6" }, moved_from: "bob/t_2" },
+    });
+    render(<App />);
+    const dialog = await openCard("Bump flatwork");
+    fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "other" } });
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "rinze" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
+    expect(posts).toHaveLength(0);
+    expect(within(dialog).getByText("Move to bitch's board?")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Move it" }));
+    });
+    expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { assignee: { kind: "person", name: "rinze" } } }]);
+  });
+
+  it("assigns a typed username on the same board right away", async () => {
+    const posts = server({ "api/tasks/bitch/t_1": { ok: true, agent: "bitch", task: { id: "t_1" } } });
+    render(<App />);
+    const dialog = await openCard("Call the ISP");
+    fireEvent.change(within(dialog).getByLabelText("Assignee"), { target: { value: "other" } });
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "rinze" } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
+    });
+    expect(posts).toEqual([{ url: "api/tasks/bitch/t_1", body: { assignee: { kind: "person", name: "rinze" } } }]);
+  });
+
   it("changes the priority", async () => {
     const posts = server({ "api/tasks/bob/t_2": { ok: true, agent: "bob", task: { id: "t_2" } } });
     render(<App />);

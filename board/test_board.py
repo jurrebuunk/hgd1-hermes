@@ -250,7 +250,8 @@ class People(unittest.TestCase):
         self.assertEqual(fake.calls, [
             ("bitch", "GET", "/tasks/t_1", "read-token", None),
             ("bob", "POST", "/tasks", "move-token", {"title": "Bump flatwork", "assignee": "default",
-                                                     "idempotency_key": "move:bitch/t_1", "body": "in the board",
+                                                     "idempotency_key": "move:bitch/t_1->bob/default",
+                                                     "body": "in the board",
                                                      "tenant": "repo", "priority": 1}),
             ("bitch", "PATCH", "/tasks/t_1", "move-token", {"status": "archived"}),
         ])
@@ -267,6 +268,29 @@ class People(unittest.TestCase):
         status, payload = self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "jurre"}})
         self.assertEqual((status, payload["agent"]), (200, "bitch"))
         self.assertIn("still there: running", payload["warning"])
+
+    def test_moving_the_same_original_to_someone_else_is_a_new_copy(self):
+        fake = FakeBoards(tasks={"t_1": {"id": "t_1", "title": "x"}},
+                          refuse={("bob", "PATCH"): (409, {"detail": "running"})})
+        self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "jurre"}})
+        self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "rinze"}})
+        keys = [c[4]["idempotency_key"] for c in fake.calls if c[1] == "POST"]
+        self.assertEqual(keys, ["move:bob/t_1->bitch/jurre", "move:bob/t_1->bitch/rinze"])
+
+    def test_a_copy_for_someone_else_never_archives_the_original(self):
+        # An earlier copy came back for the key (Hermes returns the existing task).
+        class Stale(FakeBoards):
+            def __call__(self, agent, method, path, token, body=None):
+                if method == "POST":
+                    self.calls.append((agent, method, path, token, body))
+                    return 200, {"task": {"id": "t_old", "assignee": "jurre"}}
+                return super().__call__(agent, method, path, token, body)
+
+        fake = Stale(tasks={"t_1": {"id": "t_1", "title": "x"}})
+        status, payload = self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "rinze"}})
+        self.assertEqual(status, 409)
+        self.assertIn("t_old", payload["error"])
+        self.assertNotIn(("bob", "PATCH"), [(c[0], c[1]) for c in fake.calls])
 
     def test_update_refuses(self):
         fake = FakeBoards()

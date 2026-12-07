@@ -264,17 +264,22 @@ function StatusPicker({
   );
 }
 
+const valueOfTarget = (a: Assignee) => `${a.kind}:${a.name}`;
+
 // Who the task is for, as a picker: another agent (or a person, when it's an
 // agent's own task on another board) means a new task there; the dialog says so.
 function AssigneePicker({ task, dir, onUpdate }: { task: Task; dir: Directory; onUpdate: UpdateFn }) {
   const current = task.person ? `person:${task.person}` : `agent:${task.agent}`;
   const [value, setValue] = useState(current);
   const [other, setOther] = useState("");
+  // A typed username waits for Assign; on another board, then for Move it.
+  const [otherPicked, setOtherPicked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setValue(current);
     setOther("");
+    setOtherPicked(false);
     setError(null);
   }, [task.agent, task.id, current]);
   const save = async (to: Assignee) => {
@@ -284,12 +289,20 @@ function AssigneePicker({ task, dir, onUpdate }: { task: Task; dir: Directory; o
     setBusy(false);
     if (err) {
       setValue(current);
+      setOtherPicked(false);
       setError(err);
     }
   };
-  const target = value === OTHER ? null : assigneeOf(value);
   const board = (a: Assignee) => (a.kind === "agent" ? a.name : dir.peopleBoard);
-  const moves = target && board(target) !== task.agent;
+  // The chosen assignee: from the list, or the typed username once Assign is clicked.
+  const target: Assignee | null =
+    value === OTHER ? (otherPicked && usernameOk(other) ? { kind: "person", name: other } : null) : assigneeOf(value);
+  const moves = target !== null && board(target) !== task.agent && valueOfTarget(target) !== current;
+  const cancel = () => {
+    setValue(current);
+    setOther("");
+    setOtherPicked(false);
+  };
   return (
     <div className="board-status">
       <AssigneeSelect
@@ -299,29 +312,38 @@ function AssigneePicker({ task, dir, onUpdate }: { task: Task; dir: Directory; o
         label="Assignee"
         onChange={(next) => {
           setValue(next);
+          setOtherPicked(false);
           const to = assigneeOf(next);
           // Same board: right away. Another board asks first (below).
           if (to && next !== current && board(to) === task.agent) save(to);
         }}
       />
-      {value === OTHER && (
+      {value === OTHER && !otherPicked && (
         <div className="board-status-row">
           <Input mono aria-label="Username" placeholder="username" value={other} onChange={(e) => setOther(e.target.value.trim())} />
-          <Button size="sm" disabled={!usernameOk(other) || busy} onClick={() => save({ kind: "person", name: other })}>
+          <Button
+            size="sm"
+            disabled={!usernameOk(other) || busy}
+            onClick={() => {
+              const to: Assignee = { kind: "person", name: other };
+              if (board(to) === task.agent) save(to);
+              else setOtherPicked(true);
+            }}
+          >
             Assign
           </Button>
         </div>
       )}
-      {moves && target && value !== current && (
+      {moves && target && (
         <Alert tone="warning" title={`Move to ${board(target)}'s board?`}>
-          {board(target)} gets a new task with the same title, description, tag and priority, and this one is archived
-          on {task.agent}'s board.
+          {board(target)} gets a new task for {target.name} with the same title, description, tag and priority, and this
+          one is archived on {task.agent}'s board.
           {task.status === "running" ? ` ${task.agent} stops working on it.` : ""}
           <span className="board-status-row">
             <Button size="sm" loading={busy} onClick={() => save(target)}>
               Move it
             </Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setValue(current)}>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={cancel}>
               Cancel
             </Button>
           </span>
