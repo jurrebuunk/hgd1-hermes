@@ -37,8 +37,8 @@ export type Directory = {
   me: string;
   people: string[];
   agents: string[];
-  // The agent keeping people's tasks; none means no people.
-  peopleBoard: string | null;
+  // People have their own boards (board.py's people store).
+  peopleOn: boolean;
 };
 
 export const personLabel = (name: string, me: string) => (name === me ? `${name} (you)` : name);
@@ -51,13 +51,17 @@ export const PRIORITIES: Array<[number, string]> = [
   [3, "P3 · urgent"],
 ];
 
-// "jurre (you) · kept by bitch" or the agent's name.
+// Whose board a person's task is on: their own, or (0.7) an agent's.
+export const boardText = (board: string, person: string, me: string) =>
+  board !== person ? `kept by ${board}` : person === me ? "your board" : `${person}'s board`;
+
+// "jurre (you) · your board" or the agent's name.
 export function AssigneeLabel({ person, agent, me }: { person: string | null; agent: string; me: string }) {
   if (!person) return <>{agent}</>;
   return (
     <span className="board-person">
       <span>{personLabel(person, me)}</span>
-      <span className="fw-t-muted board-tiny">kept by {agent}</span>
+      <span className="fw-t-muted board-tiny">{boardText(agent, person, me)}</span>
     </span>
   );
 }

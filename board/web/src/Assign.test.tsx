@@ -2,13 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
-const task = (agent: string, id: string, title: string, person: string | null, status = "todo") => ({
+const task = (agent: string, id: string, title: string, person: string | null, status = "todo", kind = "agent") => ({
   id,
   title,
   status,
   agent,
   assignee: person ?? "default",
   person,
+  board_kind: kind,
   tenant: null,
   priority: 0,
   created_at: 1,
@@ -28,7 +29,13 @@ type Post = { url: string; body: unknown };
 
 function server(answers: Record<string, unknown> = {}) {
   const posts: Post[] = [];
-  const tasks = [task("bitch", "t_1", "Call the ISP", "jurre"), task("bob", "t_2", "Bump flatwork", null)];
+  const tasks = [
+    // Kept on bitch's board, as 0.7 did (until migrated).
+    task("bitch", "t_1", "Call the ISP", "jurre"),
+    task("bob", "t_2", "Bump flatwork", null),
+    // On jurre's own board.
+    task("jurre", "p_1", "Swap the UPS battery", "jurre", "todo", "person"),
+  ];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -45,7 +52,8 @@ function server(answers: Record<string, unknown> = {}) {
           ],
           columns: ["triage", "todo", "ready", "done"],
           tasks,
-          people_board: "bitch",
+          people: true,
+          people_boards: ["jurre"],
         });
       if (url === "api/me") return json(200, { name: "Jurre", username: "jurre", email: "", picture: "" });
       return json(404, { error: "not found" });
@@ -60,14 +68,18 @@ const openCard = async (title: string) => {
 };
 
 describe("people and agents", () => {
-  it("shows a person's card as theirs, kept by the people board's agent, and filters on Me", async () => {
+  it("shows a person's card on their own board, and filters on Me", async () => {
     server();
     render(<App />);
-    const card = (await screen.findByRole("button", { name: "Call the ISP" })).closest(".board-card") as HTMLElement;
+    const card = (await screen.findByRole("button", { name: "Swap the UPS battery" })).closest(".board-card") as HTMLElement;
     expect(within(card).getByText("jurre (you)")).toBeTruthy();
-    expect(within(card).getByText("kept by bitch")).toBeTruthy();
+    expect(within(card).getByText("your board")).toBeTruthy();
+    // One still kept on an agent's board says so.
+    const old = (await screen.findByRole("button", { name: "Call the ISP" })).closest(".board-card") as HTMLElement;
+    expect(within(old).getByText("kept by bitch")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("radio", { name: /Me/ }));
+    expect(screen.getByRole("button", { name: "Swap the UPS battery" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Call the ISP" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Bump flatwork" })).toBeNull();
 
@@ -148,7 +160,7 @@ describe("people and agents", () => {
 
   it("asks before moving a task to another board, then says where it went", async () => {
     const posts = server({
-      "api/tasks/bob/t_2": { ok: true, agent: "bitch", task: { id: "t_7" }, moved_from: "bob/t_2" },
+      "api/tasks/bob/t_2": { ok: true, agent: "jurre", task: { id: "p_7" }, moved_from: "bob/t_2" },
     });
     render(<App />);
     const panel = await openCard("Bump flatwork");
@@ -157,18 +169,18 @@ describe("people and agents", () => {
     expect(option.textContent).toContain("other board");
     fireEvent.click(option);
     expect(posts).toHaveLength(0);
-    expect(screen.getByText("Move to bitch's board?")).toBeTruthy();
+    expect(screen.getByText("Move to your board?")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Move to bitch" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to jurre" }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { assignee: { kind: "person", name: "jurre" } } }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByText("Bump flatwork moved to bitch's board as t_7.")).toBeTruthy();
+    expect(screen.getByText("Bump flatwork moved to jurre's board as p_7.")).toBeTruthy();
   });
 
   it("asks before moving to another board for a typed username too", async () => {
     const posts = server({
-      "api/tasks/bob/t_2": { ok: true, agent: "bitch", task: { id: "t_6" }, moved_from: "bob/t_2" },
+      "api/tasks/bob/t_2": { ok: true, agent: "rinze", task: { id: "p_6" }, moved_from: "bob/t_2" },
     });
     render(<App />);
     const panel = await openCard("Bump flatwork");
@@ -176,9 +188,9 @@ describe("people and agents", () => {
     fireEvent.change(screen.getByLabelText("Find a person or agent, or type a username"), { target: { value: "rinze" } });
     fireEvent.click(screen.getByRole("option", { name: /^Assign to rinze/ }));
     expect(posts).toHaveLength(0);
-    expect(screen.getByText("Move to bitch's board?")).toBeTruthy();
+    expect(screen.getByText("Move to rinze's board?")).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Move to bitch" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to rinze" }));
     });
     expect(posts).toEqual([{ url: "api/tasks/bob/t_2", body: { assignee: { kind: "person", name: "rinze" } } }]);
   });

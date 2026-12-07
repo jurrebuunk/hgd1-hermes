@@ -51,7 +51,7 @@ type Task = {
   // The person it's for (a username), or null when it's the agent's own.
   person: string | null;
 };
-type Board = { agents: Agent[]; columns: string[]; tasks: Task[]; people_board?: string | null };
+type Board = { agents: Agent[]; columns: string[]; tasks: Task[]; people?: boolean; people_boards?: string[] };
 // GET /api/me (board.py, from the Keycloak ID token): who is signed in.
 type User = { name: string; username: string; email: string; picture: string };
 
@@ -439,18 +439,20 @@ export function App() {
   const agents = board?.agents ?? [];
   const tasks = (board?.tasks ?? []).filter((t) => !removed.has(taskKey(t)));
   const me = { username: user?.username ?? "", picture: user?.picture ?? "" };
-  const peopleBoard = board?.people_board ?? null;
+  const peopleOn = !!board?.people;
   const dir: Directory = {
     me: me.username,
-    people: [...new Set(tasks.map((t) => t.person).filter((p): p is string => !!p))].sort(),
+    people: [
+      ...new Set([...(board?.people_boards ?? []), ...tasks.map((t) => t.person).filter((p): p is string => !!p)]),
+    ].sort(),
     agents: agents.map((a) => a.name),
-    peopleBoard,
+    peopleOn,
   };
   const matches = (t: Task, f: string) =>
     f === "all" || (f.startsWith("person:") ? t.person === f.slice(7) : !t.person && t.agent === f.slice(6));
   const openCount = (f: string) => tasks.filter((t) => t.status !== "done" && matches(t, f)).length;
   const visible = tasks.filter((t) => matches(t, filter));
-  const filterPeople = peopleBoard ? [...new Set([me.username, ...dir.people].filter(Boolean))] : [];
+  const filterPeople = peopleOn ? [...new Set([me.username, ...dir.people].filter(Boolean))] : [];
   const filterOptions = [
     { value: "all", name: "Everyone" },
     ...filterPeople.map((p) => ({ value: `person:${p}`, name: p === me.username ? "Me" : p })),

@@ -64,14 +64,18 @@ to another column (or use Move in its dialog) to move it, e.g. from triage to
 ready so the agent starts on it. **Remove from board** in a card's dialog
 (after a confirmation) archives the task on its agent's board: Hermes keeps it,
 but its board, and so this one, leaves archived tasks out (`hermes kanban list
---archived` on the agent still lists them). **People and agents:** a task is for an agent or a person. People's tasks live
-on `PEOPLE_BOARD`'s board (bitch, in `deploy/board/deployment.yaml`) assigned
-to their Keycloak username, so no agent starts them and bitch keeps track.
-There is no list of people in Git: the board knows the signed-in person and
-everyone who has a task, and **New task** or a card's Assignee takes any other
-username. Changing the assignee to another board copies the task there (same
-title, description, tag, priority) and archives the original. Round avatars
-are people, square ones agents. **Sessions** (`#/sessions`) lists
+--archived` on the agent still lists them). **People and agents:** a task is for an agent or a person. Each person has
+their own board, kept by the board itself in SQLite (`board/people.py`):
+restored from and backed up to `s3://hermes-state/hermes-board/people.db` by
+the pod's restore and backup containers, like an agent's home. A person's
+board answers the same requests as an agent's kanban intake, so bitch manages
+it with `agent-board` like bob's (`agent-board show jurre`), on the board's
+peer port 8651 with the shared peer token (only pods with the
+`hermes.buunk.org/board-manager` label get in). There is no list of people in
+Git: a board exists once someone has a task, and **New task** or a card's
+Assignee takes any username. Changing the assignee to another board copies
+the task there and archives the original. Round avatars are people, square
+ones agents. **Sessions** (`#/sessions`) lists
 every agent's sessions, metadata only, and which ones it is working in now
 (active in the last 90 s, or a running board task's worker); "Show older"
 pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,

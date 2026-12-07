@@ -28,9 +28,13 @@ Calendar, Sessions, Connect your iPhone).
 
 ## Decisions
 
-**People's tasks live on bitch's board** with `assignee` = Keycloak username.
-No second task store, and bitch already reads and moves every board
-(`agent-board`). The card shows "Jurre · kept by bitch".
+**People have their own boards** (since 0.8.0; 0.7 kept them on bitch's
+board). The board app keeps them in SQLite (`board/people.py`), backed up to
+S3 like an agent's home, and serves them in the same shape as an agent's
+kanban intake: in the board every request for a board that isn't an agent's
+goes there, and bitch reaches them on port 8651 with the peer token, so
+`agent-board show jurre` works like `show bob`. `board.py migrate-people
+bitch` moved 0.7's people's tasks over.
 
 **People list:** no list in Git (people stay out of Git). The board knows the
 signed-in person (`/api/me`) and every non-agent assignee on the boards; New

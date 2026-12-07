@@ -1,36 +1,57 @@
 #!/usr/bin/env python3
-"""agent-board: every agent's kanban board (component deploy/shared/agent-boards).
+"""agent-board: every agent's and person's kanban board (component deploy/shared/agent-boards).
 
-Talks to each agent's kanban intake (port 8650) with the shared peer token
-(KANBAN_PEER_TOKEN). It can read boards, add tasks and move them between
-columns; it can't edit or delete them.
+Talks to each agent's kanban intake (port 8650), and to people's boards on
+the kanban board (hermes-board, port 8651), with the shared peer token
+(KANBAN_PEER_TOKEN). A person's board answers the same requests as an
+agent's, so <agent> below can also be a person's username (jurre). It can
+read boards, add tasks and move them between columns, and set who a task is
+for and its priority; it can't edit or delete them.
 
-  agent-board agents                          the agents and whether their board answers
+  agent-board agents                          the agents and people, and whether their board answers
   agent-board show <agent>                    the agent's board, by column
   agent-board task <agent> <id>               one task, with its body
   agent-board add <agent> --title T [--body B | --body-file F] [--ready] [--priority N]
                                               add a task; it waits in triage for Jurre
                                               unless --ready (only when Jurre said so)
   agent-board move <agent> <id> <status>      triage, todo, ready, review, blocked, done, archived
+  agent-board priority <agent> <id> <n>       0 (none) .. 3 (urgent)
 """
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
 
 AGENTS = os.environ.get("AGENT_BOARD_AGENTS", "bitch bob").split()
 URL = os.environ.get("AGENT_BOARD_URL", "http://hermes.hermes-{agent}.svc.cluster.local:8650")
+# People's boards on the kanban board: /people/<username>/board, /tasks, ...
+PEOPLE_URL = os.environ.get("AGENT_BOARD_PEOPLE_URL", "http://kanban-board.hermes-board.svc.cluster.local:8651")
+USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MOVE_TO = ["triage", "todo", "ready", "review", "blocked", "done", "archived"]
 TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 ME = os.environ.get("POD_NAMESPACE", "").removeprefix("hermes-") or "an agent"
 
 
 def url(agent, path):
-    if agent not in AGENTS:
-        sys.exit(f"unknown agent {agent!r}; agents: {', '.join(AGENTS)}")
-    return URL.format(agent=agent) + path
+    if agent in AGENTS:
+        return URL.format(agent=agent) + path
+    if USERNAME.match(agent):
+        return f"{PEOPLE_URL}/people/{agent}{path}"
+    sys.exit(f"unknown board {agent!r}: an agent ({', '.join(AGENTS)}) or a person's lowercase username")
+
+
+def people():
+    """Everyone with a board on the kanban board, or [] when it can't say."""
+    try:
+        request = urllib.request.Request(f"{PEOPLE_URL}/people", headers={"Authorization": f"Bearer {TOKEN}"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read()).get("people", [])
+    except (OSError, ValueError) as error:
+        print(f"people's boards: unreachable: {error}")
+        return []
 
 
 def call(agent, method, path, body=None):
@@ -85,14 +106,19 @@ def main():
     move.add_argument("agent")
     move.add_argument("id")
     move.add_argument("status", choices=MOVE_TO)
+    prio = sub.add_parser("priority")
+    prio.add_argument("agent")
+    prio.add_argument("id")
+    prio.add_argument("priority", type=int, choices=range(0, 4))
     args = parser.parse_args()
 
     if args.command == "agents":
-        for agent in AGENTS:
+        for agent in AGENTS + people():
             try:
                 board = call(agent, "GET", "/board")
                 open_tasks = sum(len(c.get("tasks", [])) for c in board.get("columns", []) if c["name"] != "done")
-                print(f"{agent}: {open_tasks} open tasks" + ("  (you)" if agent == ME else ""))
+                kind = "agent" if agent in AGENTS else "person"
+                print(f"{agent} ({kind}): {open_tasks} open tasks" + ("  (you)" if agent == ME else ""))
             except SystemExit as error:
                 print(error)
     elif args.command == "show":
@@ -123,6 +149,9 @@ def main():
     elif args.command == "move":
         moved = call(args.agent, "PATCH", f"/tasks/{args.id}", {"status": args.status}).get("task", {})
         print(f"moved {args.id} on {args.agent}'s board to {moved.get('status', args.status)}")
+    elif args.command == "priority":
+        call(args.agent, "PATCH", f"/tasks/{args.id}", {"priority": args.priority})
+        print(f"set {args.id} on {args.agent}'s board to priority {args.priority}")
 
 
 if __name__ == "__main__":

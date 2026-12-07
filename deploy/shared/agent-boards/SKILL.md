@@ -1,7 +1,7 @@
 ---
 name: agent-boards
-description: Use to put work on another agent's kanban board (or your own), to see what's on an agent's board, or to move a task between columns.
-version: 1.0.0
+description: Use to put work on another agent's kanban board (or your own) or on a person's board (Jurre's), to see what's on a board, or to move a task between columns.
+version: 1.1.0
 author: hgd1-hermes
 ---
 
@@ -15,9 +15,14 @@ agent-board show bob                     # Bob's board, by column
 agent-board task bob t_1234abcd          # one task, with its body
 agent-board add bob --title "jurrebuunk/brainstem#12: Fix the retry loop" --body-file /tmp/task.md
 agent-board move bob t_1234abcd ready    # triage, todo, ready, review, blocked, done, archived
+agent-board priority bob t_1234abcd 2    # 0 none, 1 low, 2 medium, 3 urgent
+agent-board show jurre                   # Jurre's own board (people's ids start with p_)
 ```
 
 Agents: **bob** builds (code, branches, pull requests); **bitch** oversees and talks to Jurre.
+
+## People's boards
+People have their own boards too (`agent-board agents` lists them): Jurre's is `jurre`. Nobody runs a person's task: `ready` means they're on it. You keep track of them for Jurre: add what he asks you to put on his list, move his tasks when he says they're done or blocked, and remind him of what's waiting. Add to a person's board with `--ready` only when he said to; otherwise it waits in triage, like any task.
 
 ## Adding work
 - A task waits in **triage** until Jurre approves it on the board. Add it with `--ready` only when Jurre said to start now, or when it is urgent and you would otherwise start it yourself; then tell Jurre you did.

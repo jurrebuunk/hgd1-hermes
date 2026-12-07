@@ -16,6 +16,70 @@ spec:
         runAsGroup: 10000
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Before the board starts: the last backup of people's boards, if any.
+        # An S3 error fails the pod, so a failed restore is never backed up.
+        - name: restore
+          image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+          command:
+            - sh
+            - -ec
+            - |
+              if rclone lsf "s3:$BUCKET/$POD_NAMESPACE/" | grep -qx people.db; then
+                rclone copyto "s3:$BUCKET/$POD_NAMESPACE/people.db" /data/people.db
+                echo "restored s3:$BUCKET/$POD_NAMESPACE/people.db"
+              else
+                echo "no backup of people's boards yet; starting empty"
+              fi
+              touch /data/restored
+          envFrom: &s3-env
+            - secretRef: { name: kanban-board-s3 }
+          env: &rclone-env
+            - { name: BUCKET, value: hermes-state }
+            - { name: HOME, value: /tmp }
+            - { name: RCLONE_CONFIG_S3_TYPE, value: s3 }
+            - { name: RCLONE_CONFIG_S3_PROVIDER, value: Ceph }
+            - { name: RCLONE_CONFIG_S3_ENV_AUTH, value: "true" }
+            - { name: RCLONE_CONFIG_S3_ENDPOINT, value: https://s3.lan.buunk.org }
+            - { name: RCLONE_CONFIG_S3_REGION, value: us-east-1 }
+            - { name: RCLONE_CONFIG_S3_FORCE_PATH_STYLE, value: "true" }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          securityContext: &rclone-security
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: &rclone-resources
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        # Sidecar: board.py snapshots the database after every change; this
+        # uploads the snapshot every minute (only when it changed) and once
+        # more when the pod stops.
+        - name: backup
+          image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+          restartPolicy: Always
+          command:
+            - sh
+            - -ec
+            - |
+              [ -f /data/restored ] || { echo "no restore marker; refusing to back up"; exit 1; }
+              backup() {
+                [ -f /data/snap/people.db ] || return 0
+                rclone copyto --checksum /data/snap/people.db "s3:$BUCKET/$POD_NAMESPACE/people.db" &&
+                  echo "backup ok $(date -u +%FT%TZ)" || echo "backup FAILED $(date -u +%FT%TZ)"
+              }
+              trap 'backup; exit 0' TERM
+              while :; do sleep 60 & wait $!; backup; done
+          envFrom: *s3-env
+          env: *rclone-env
+          securityContext: *rclone-security
+          resources: *rclone-resources
+          volumeMounts:
+            - { name: data, mountPath: /data, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       containers:
         # Keycloak login (/admins) in front of the board.
         - name: oauth2-proxy
@@ -48,14 +112,23 @@ spec:
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
-            # People's tasks live on this agent's board, assigned to their
-            # username; it never starts them and keeps track of them.
+            # People's own boards (SQLite, board/people.py): restored and
+            # backed up to S3 by the restore and backup containers above.
+            # 0.7.x only (kept people's tasks on bitch's board); remove when
+            # 0.8.0 is pinned, which uses PEOPLE_DB below.
             - { name: PEOPLE_BOARD, value: bitch }
+            - { name: PEOPLE_DB, value: /data/people.db }
+            - { name: PEOPLE_SNAPSHOT, value: /data/snap/people.db }
+            # Agents with agent-board (bitch) manage people's boards here.
+            - { name: PEER_LISTEN_PORT, value: "8651" }
+            - name: KANBAN_PEER_TOKEN
+              valueFrom: { secretKeyRef: { name: kanban-board-peer, key: KANBAN_PEER_TOKEN } }
             - name: KANBAN_READ_TOKEN
               valueFrom: { secretKeyRef: { name: kanban-board, key: KANBAN_READ_TOKEN } }
             # Moves cards between columns (status only), through each intake.
             - name: KANBAN_MOVE_TOKEN
               valueFrom: { secretKeyRef: { name: kanban-board-move, key: KANBAN_MOVE_TOKEN } }
+          ports: [{ name: people, containerPort: 8651 }]
           readinessProbe:
             exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"] }
             periodSeconds: 30
@@ -63,6 +136,13 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
       volumes:
         - name: config
           configMap: { name: kanban-board }
+        # A cache of the S3 backup, like the agents' homes.
+        - name: data
+          emptyDir: { sizeLimit: 1Gi }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
