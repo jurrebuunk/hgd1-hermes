@@ -685,3 +685,49 @@ body {
     min-height: 44px;
   }
 }
+
+/* People and agents: "jurre (you)" over "kept by bitch" on a card. */
+.board-person {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+/* New task: one column of fields; priority and tag side by side. */
+.board-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: min(480px, 80vw);
+}
+
+.board-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Phones: New task is a round button above the tab bar. */
+.board-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  box-shadow: var(--fw-shadow-pop);
+  z-index: 5;
+}
+
+.board-fab .fw-icon {
+  font-size: 26px;
+}
+
+@media (max-width: 720px) {
+  .board-form-row {
+    grid-template-columns: 1fr;
+  }
+  .board-list {
+    padding-bottom: 80px;
+  }
+}

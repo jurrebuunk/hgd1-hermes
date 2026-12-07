@@ -242,7 +242,13 @@ export function SessionsPage({
               <div className="sessions-stats">
                 <Stat value={String(working)} label="working" />
                 <Stat value={String(today.length) + (more && today.length === all.length ? "+" : "")} label="today" />
-                <Stat value={costs.length ? money(costs.reduce((a, b) => a + b, 0)) : "—"} label="cost today" />
+                {/* Hermes keeps one total per session, not spend per day: this is
+                    what the sessions started today cost so far, and "+" while
+                    older pages may hold more of them (#29). */}
+                <Stat
+                  value={costs.length ? money(costs.reduce((a, b) => a + b, 0)) + (more && today.length === all.length ? "+" : "") : "—"}
+                  label="cost of today's sessions"
+                />
               </div>
             </div>
 

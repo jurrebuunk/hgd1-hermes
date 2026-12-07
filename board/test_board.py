@@ -1,5 +1,6 @@
 """board.py: removing a card (moving it to archived) and keeping it off the
-board; the sessions page's data. `python3 board/test_board.py` (CI runs it)."""
+board; the sessions page's data; creating and reassigning tasks for people
+and agents. `python3 board/test_board.py` (CI runs it)."""
 import importlib.util
 import os
 import unittest
@@ -145,6 +146,159 @@ class Sessions(unittest.TestCase):
         self.assertEqual(self.run_sessions(intake, {"offset": ["-1"]})[0], 400)
         self.assertEqual(self.run_sessions(intake, {"offset": ["x"]})[0], 400)
         self.assertEqual(calls, [])
+
+
+class FakeBoards:
+    """Each agent's intake: records calls, answers creates with a new id."""
+
+    def __init__(self, tasks=None, refuse=None):
+        self.calls, self.tasks, self.refuse = [], tasks or {}, refuse or {}
+
+    def __call__(self, agent, method, path, token, body=None):
+        self.calls.append((agent, method, path, token, body))
+        if (agent, method) in self.refuse:
+            return self.refuse[(agent, method)]
+        if method == "POST":
+            return 200, {"task": {"id": f"t_new_{agent}", "status": "triage" if body.get("triage") else "ready",
+                                  "assignee": body.get("assignee")}}
+        if method == "GET":
+            return 200, {"task": self.tasks[path.rsplit("/", 1)[1]]}
+        return 200, {"task": {"id": path.rsplit("/", 1)[1]}}
+
+
+class People(unittest.TestCase):
+    def setUp(self):
+        self.patches = [
+            mock.patch.object(board, "AGENTS", ["bitch", "bob"]),
+            mock.patch.object(board, "PEOPLE_BOARD", "bitch"),
+            mock.patch.object(board, "MOVE_TOKEN", "move-token"),
+            mock.patch.object(board, "TOKEN", "read-token"),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def run_with(self, fake, fn, *args):
+        with mock.patch.object(board, "intake", fake):
+            return fn(*args)
+
+    def test_person_on_a_card(self):
+        self.assertEqual(board.person_of("jurre", "bitch"), "jurre")
+        for agent_assignee in (None, "", "default", "bitch", "bob"):
+            self.assertIsNone(board.person_of(agent_assignee, "bitch"))
+
+    def test_create_for_a_person_goes_to_the_people_board(self):
+        fake = FakeBoards()
+        status, payload = self.run_with(fake, board.create, {
+            "title": " Call the ISP ", "body": "static IP", "tenant": "home", "priority": 2,
+            "assignee": {"kind": "person", "name": "jurre"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["agent"], "bitch")
+        self.assertEqual(fake.calls, [("bitch", "POST", "/tasks", "move-token", {
+            "title": "Call the ISP", "assignee": "jurre", "body": "static IP", "tenant": "home", "priority": 2})])
+
+    def test_create_for_an_agent_in_triage(self):
+        fake = FakeBoards()
+        status, payload = self.run_with(fake, board.create, {
+            "title": "Write tests", "body": "  ", "triage": True, "assignee": {"kind": "agent", "name": "bob"}})
+        self.assertEqual((status, payload["task"]["status"]), (200, "triage"))
+        self.assertEqual(fake.calls[0][:3], ("bob", "POST", "/tasks"))
+        self.assertEqual(fake.calls[0][4], {"title": "Write tests", "assignee": "default", "triage": True})
+
+    def test_create_refuses(self):
+        fake = FakeBoards()
+        for body in (
+            {"assignee": {"kind": "agent", "name": "bob"}},
+            {"title": "x" * 301, "assignee": {"kind": "agent", "name": "bob"}},
+            {"title": "x", "assignee": {"kind": "agent", "name": "nobody"}},
+            {"title": "x", "assignee": {"kind": "person", "name": "Jurre B"}},
+            {"title": "x", "assignee": {"kind": "person", "name": "bob"}},
+            {"title": "x", "assignee": {"kind": "person", "name": "default"}},
+            {"title": "x", "assignee": {"kind": "robot", "name": "bob"}},
+            {"title": "x", "assignee": "bob"},
+            {"title": "x", "priority": 12, "assignee": {"kind": "agent", "name": "bob"}},
+            {"title": "x", "workspace_path": "/", "assignee": {"kind": "agent", "name": "bob"}},
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.run_with(fake, board.create, body)[0], 400)
+        self.assertEqual(fake.calls, [])
+        with mock.patch.object(board, "PEOPLE_BOARD", ""):
+            status, _ = self.run_with(fake, board.create, {"title": "x", "assignee": {"kind": "person", "name": "jurre"}})
+        self.assertEqual(status, 400)
+
+    def test_reassign_on_the_same_board_is_a_patch(self):
+        fake = FakeBoards()
+        status, payload = self.run_with(fake, board.update, "bitch", "t_1",
+                                        {"assignee": {"kind": "person", "name": "jurre"}, "priority": 0})
+        self.assertEqual((status, payload["agent"]), (200, "bitch"))
+        self.assertEqual(fake.calls, [("bitch", "PATCH", "/tasks/t_1", "move-token", {"assignee": "jurre", "priority": 0})])
+        fake = FakeBoards()
+        self.run_with(fake, board.update, "bitch", "t_1", {"assignee": {"kind": "agent", "name": "bitch"}})
+        self.assertEqual(fake.calls[0][4], {"assignee": "default"})
+
+    def test_reassign_to_another_board_copies_and_archives(self):
+        fake = FakeBoards(tasks={"t_1": {"id": "t_1", "title": "Bump flatwork", "body": "in the board",
+                                         "tenant": "repo", "priority": 1, "assignee": "jurre"}})
+        status, payload = self.run_with(fake, board.update, "bitch", "t_1", {"assignee": {"kind": "agent", "name": "bob"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["agent"], "bob")
+        self.assertEqual(payload["moved_from"], "bitch/t_1")
+        self.assertNotIn("warning", payload)
+        self.assertEqual(fake.calls, [
+            ("bitch", "GET", "/tasks/t_1", "read-token", None),
+            ("bob", "POST", "/tasks", "move-token", {"title": "Bump flatwork", "assignee": "default",
+                                                     "idempotency_key": "move:bitch/t_1->bob/default",
+                                                     "body": "in the board",
+                                                     "tenant": "repo", "priority": 1}),
+            ("bitch", "PATCH", "/tasks/t_1", "move-token", {"status": "archived"}),
+        ])
+
+    def test_a_failed_copy_leaves_the_original(self):
+        fake = FakeBoards(tasks={"t_1": {"id": "t_1", "title": "x"}}, refuse={("bob", "POST"): (None, "unreachable")})
+        status, _ = self.run_with(fake, board.update, "bitch", "t_1", {"assignee": {"kind": "agent", "name": "bob"}})
+        self.assertEqual(status, 502)
+        self.assertNotIn(("bitch", "PATCH"), [(c[0], c[1]) for c in fake.calls])
+
+    def test_a_failed_archive_is_a_warning(self):
+        fake = FakeBoards(tasks={"t_1": {"id": "t_1", "title": "x"}},
+                          refuse={("bob", "PATCH"): (409, {"detail": "running"})})
+        status, payload = self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "jurre"}})
+        self.assertEqual((status, payload["agent"]), (200, "bitch"))
+        self.assertIn("still there: running", payload["warning"])
+
+    def test_moving_the_same_original_to_someone_else_is_a_new_copy(self):
+        fake = FakeBoards(tasks={"t_1": {"id": "t_1", "title": "x"}},
+                          refuse={("bob", "PATCH"): (409, {"detail": "running"})})
+        self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "jurre"}})
+        self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "rinze"}})
+        keys = [c[4]["idempotency_key"] for c in fake.calls if c[1] == "POST"]
+        self.assertEqual(keys, ["move:bob/t_1->bitch/jurre", "move:bob/t_1->bitch/rinze"])
+
+    def test_a_copy_for_someone_else_never_archives_the_original(self):
+        # An earlier copy came back for the key (Hermes returns the existing task).
+        class Stale(FakeBoards):
+            def __call__(self, agent, method, path, token, body=None):
+                if method == "POST":
+                    self.calls.append((agent, method, path, token, body))
+                    return 200, {"task": {"id": "t_old", "assignee": "jurre"}}
+                return super().__call__(agent, method, path, token, body)
+
+        fake = Stale(tasks={"t_1": {"id": "t_1", "title": "x"}})
+        status, payload = self.run_with(fake, board.update, "bob", "t_1", {"assignee": {"kind": "person", "name": "rinze"}})
+        self.assertEqual(status, 409)
+        self.assertIn("t_old", payload["error"])
+        self.assertNotIn(("bob", "PATCH"), [(c[0], c[1]) for c in fake.calls])
+
+    def test_update_refuses(self):
+        fake = FakeBoards()
+        self.assertEqual(self.run_with(fake, board.update, "nobody", "t_1", {"priority": 1})[0], 404)
+        for body in ({}, {"status": "done"}, {"priority": -1}, {"assignee": {"kind": "agent", "name": "x"}}):
+            with self.subTest(body=body):
+                self.assertEqual(self.run_with(fake, board.update, "bob", "t_1", body)[0], 400)
+        self.assertEqual(fake.calls, [])
 
 
 if __name__ == "__main__":

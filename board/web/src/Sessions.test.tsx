@@ -92,6 +92,22 @@ describe("sessions page", () => {
     expect(within(bob).getByText("unreachable: connection refused")).toBeTruthy();
   });
 
+  it("labels the cost as what today's sessions cost, and marks it open-ended while older pages may add to it", async () => {
+    const today = (id: string) => session(id, id, "idle", { started_at: NOW - 60 });
+    server({
+      "api/sessions": {
+        now: NOW,
+        agents: [{ name: "bitch", ok: true, error: null, has_more: true, offset: 0, sessions: [today("a"), today("b")] }],
+      },
+    });
+    render(<App />);
+    const bitch = await screen.findByRole("region", { name: "bitch sessions" });
+    // Hermes has no per-day spend: the label says what it is (#29).
+    const stat = within(bitch).getByText("cost of today's sessions").parentElement!;
+    expect(stat.textContent).toContain("$1.00+");
+    expect(within(bitch).queryByText("cost today")).toBeNull();
+  });
+
   it("hides ended sessions on request", async () => {
     server({ "api/sessions": firstPage });
     render(<App />);
@@ -128,7 +144,7 @@ describe("sessions page", () => {
       location.hash = "#/";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(await screen.findByRole("heading", { name: "Queue" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Board" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "bitch sessions" })).toBeNull();
   });
 });
