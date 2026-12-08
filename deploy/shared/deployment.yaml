@@ -64,7 +64,9 @@ spec:
               cp /usr/local/bin/rclone /tools/rclone
               dirs=$(rclone lsf --dirs-only "s3:$BUCKET")
               if printf '%s\n' "$dirs" | grep -qx "$POD_NAMESPACE/"; then
-                rclone copy --fast-list "s3:$BUCKET/$POD_NAMESPACE/files" /opt/data
+                # Not Hermes's cache (scratch, spillover): it filled bob's home
+                # past its limit and came back with every restore.
+                rclone copy --fast-list --exclude "/cache/**" "s3:$BUCKET/$POD_NAMESPACE/files" /opt/data
                 rclone copy --fast-list "s3:$BUCKET/$POD_NAMESPACE/db" /opt/data
                 echo "restored s3:$BUCKET/$POD_NAMESPACE"
               else
@@ -119,6 +121,7 @@ spec:
               - /image_cache/**
               - /audio_cache/**
               - /.cache/**
+              - /cache/**
               - /.nix-profile
               - /.nix-defexpr/**
               - /.local/state/nix/**
@@ -137,7 +140,7 @@ spec:
                   dst.close(); src.close()
               ' &&
                 /tools/rclone sync --fast-list --checksum /snap/db "s3:$BUCKET/$POD_NAMESPACE/db" &&
-                /tools/rclone sync --fast-list --checksum --filter-from /snap/filters /opt/data "s3:$BUCKET/$POD_NAMESPACE/files" &&
+                /tools/rclone sync --fast-list --checksum --delete-excluded --filter-from /snap/filters /opt/data "s3:$BUCKET/$POD_NAMESPACE/files" &&
                 echo "backup ok $(date -u +%FT%TZ)" || echo "backup FAILED $(date -u +%FT%TZ)"
               }
               trap 'backup; exit 0' TERM
