@@ -146,15 +146,33 @@ function itemIcon(i: CalItem) {
   return i.kind === "due" ? ("flag" as const) : ("schedule" as const);
 }
 
-function itemStyle(i: CalItem, me: string, agentIndex: Map<string, number>) {
-  if (i.person) {
-    return i.person === me
-      ? { background: "var(--fw-accent-bg, var(--fw-surface-2))", borderColor: "var(--fw-accent)" }
-      : { background: "var(--fw-surface-2)", borderColor: "var(--fw-border-strong)" };
+// As designed: people's tasks a light pill, each agent its own fill (the
+// first the accent), recurring jobs dashed and see-through.
+function layerStyle(layer: string, agentIndex: Map<string, number>): React.CSSProperties {
+  if (layer === "jobs") return { background: "transparent", borderColor: "var(--fw-border-strong)", color: "var(--fw-text)" };
+  if (layer === "me" || layer.startsWith("person:")) {
+    return { background: "var(--fw-surface-2)", borderColor: "var(--fw-border-strong)", color: "var(--fw-heading)", borderRadius: 10 };
   }
-  const s = AGENT_STYLES[(agentIndex.get(i.board) ?? 0) % AGENT_STYLES.length]!;
-  // The first agent's style is solid accent; on the calendar that is too loud.
-  return { background: s.background === "var(--fw-accent)" ? "var(--fw-surface-2)" : s.background, borderColor: s.borderColor };
+  // The board's second agent style is the people's grey; skip it here so
+  // agents and people never look alike (bitch accent, bob blue, ...).
+  const styles = [AGENT_STYLES[0]!, ...AGENT_STYLES.slice(2)];
+  const s = styles[(agentIndex.get(layer.slice(6)) ?? 0) % styles.length]!;
+  return { background: s.background, borderColor: s.borderColor, color: s.color };
+}
+
+function itemStyle(i: CalItem, me: string, agentIndex: Map<string, number>) {
+  return layerStyle(layerOf(i, me), agentIndex);
+}
+
+function Swatch({ layer, agentIndex }: { layer: string; agentIndex: Map<string, number> }) {
+  const st = layerStyle(layer, agentIndex);
+  return (
+    <span
+      aria-hidden="true"
+      className={layer === "jobs" ? "cal-swatch cal-swatch-job" : "cal-swatch"}
+      style={{ background: st.background, borderColor: st.borderColor, borderRadius: st.borderRadius ? 999 : 3 }}
+    />
+  );
 }
 
 export function CalendarPage({
@@ -334,7 +352,7 @@ export function CalendarPage({
       {layers.map((l) => (
         <label key={l.key} className="cal-layer">
           <Checkbox checked={!hidden.has(l.key)} onChange={() => toggle(l.key)} aria-label={l.label} />
-          {l.avatar}
+          <Swatch layer={l.key} agentIndex={agentIndex} />
           <span>{l.label}</span>
           <span className="fw-t-mono fw-t-muted board-tiny cal-layer-count">
             {items.filter((i) => layerOf(i, me) === l.key).length}
@@ -379,16 +397,15 @@ export function CalendarPage({
 
   const nav = (
     <div className="cal-nav">
-      <Button variant="secondary" size="sm" onClick={goToday}>
-        Today
-      </Button>
       <Button variant="ghost" size="sm" iconOnly aria-label="Previous week" onClick={() => goWeek(-1)}>
         <Icon name="chevron_left" />
+      </Button>
+      <Button variant="secondary" size="sm" onClick={goToday}>
+        Today
       </Button>
       <Button variant="ghost" size="sm" iconOnly aria-label="Next week" onClick={() => goWeek(1)}>
         <Icon name="chevron_right" />
       </Button>
-      <span className="fw-t-label cal-range">{label}</span>
     </div>
   );
 
@@ -464,14 +481,11 @@ export function CalendarPage({
   const nowTop = ((nowDate.getHours() + nowDate.getMinutes() / 60 - FIRST_HOUR) * HOUR_PX);
   return (
     <main className="board-main cal-main">
-      <div className="board-head">
-        <div>
-          <h1 className="fw-t-title">Calendar</h1>
-          <p className="fw-t-caption">
-            Start times, due dates, agents' recurring jobs and runs · click one for details
-          </p>
+      <div className="board-head cal-head-row">
+        <div className="cal-title">
+          <h1 className="fw-t-title">{label}</h1>
+          {nav}
         </div>
-        {nav}
       </div>
       {alerts}
       <div className="cal-layout">
@@ -533,7 +547,7 @@ export function CalendarPage({
                       <button
                         key={`${p.item.type}:${p.item.board}:${p.item.id}:${p.item.start}`}
                         type="button"
-                        className={`cal-event cal-${p.item.type}${p.item.running ? " cal-running" : ""}`}
+                        className={`cal-event cal-${p.item.type}${p.item.running ? " cal-running" : ""}${((p.end - p.start) / 3600) * HOUR_PX < 36 ? " cal-event-short" : ""}`}
                         style={{
                           ...itemStyle(p.item, me, agentIndex),
                           top: ((p.start - base) / 3600) * HOUR_PX,
@@ -572,8 +586,8 @@ export function CalendarPage({
 
 function rangeLabel(week: Date): string {
   const end = addDays(week, 6);
-  const month = (d: Date) => d.toLocaleDateString([], { month: "short" });
+  const month = (d: Date) => d.toLocaleDateString([], { month: "long" });
   return week.getMonth() === end.getMonth()
-    ? `${week.getDate()}–${end.getDate()} ${month(end)} ${end.getFullYear()}`
+    ? `${week.getDate()} – ${end.getDate()} ${month(end)} ${end.getFullYear()}`
     : `${week.getDate()} ${month(week)} – ${end.getDate()} ${month(end)} ${end.getFullYear()}`;
 }

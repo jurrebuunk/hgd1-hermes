@@ -234,7 +234,7 @@ export function NewTaskDialog({
                 setPop(o ? "when" : null);
               }}
               label="When"
-              className="panel-pop panel-pop-wide"
+              className="panel-pop panel-pop-when"
             >
               <div className="panel-when">
                 <WhenFields value={when} idPrefix="nt-when" onChange={(w, valid) => setWhenDraft({ when: w, valid })} />
