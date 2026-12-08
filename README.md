@@ -32,6 +32,7 @@ deploy/
     git-ssh.sops.yaml           # SSH key on Jurre's GitHub account; commits as Bob <bob@buunk.org>
   board/                        # kanban board of all agents (kanban.buunk.org)
 board/                          # the board's image: board.py + web/ (React, @flatwork-ui/react)
+dav/                            # CalDAV for phones: Radicale with plugins that use the board
 docs/board-v2.md                # plan: people, calendar, sessions, CalDAV (board v2)
 ```
 
@@ -89,7 +90,16 @@ by the board's own small cron parser) and task runs; layers switch people,
 agents and recurring jobs on and off, and your tasks without a time can be
 dragged onto the week. Phones get a week strip and the day as a list.
 bitch plans and tracks people's tasks with `agent-board schedule`, `assign`
-and `week`. **Sessions** (`#/sessions`) lists
+and `week`. **Phones** (`#/phone`, in the account menu): CalDAV for Calendar and
+Reminders, at `kanban.buunk.org/dav` (over WARP, like the board; the ingress
+sends `/dav` and `/.well-known/caldav` to Radicale, not OAuth2 Proxy). Radicale (`dav/`, image `ghcr.io/jurrebuunk/hgd1-hermes-dav`) keeps
+nothing: its plugins ask the board, on loopback (`board/dav.py`,
+`DAV_LISTEN_PORT`), for the lists (your board, each agent's, and the read-only
+"Agent routines") and the tasks as iCalendar, and turn what the phone changes
+into the board's own operations. A person logs in with an app password made
+on that page (PBKDF2-hashed in the people database, revocable); "Download
+profile" gives an iPhone configuration profile with one. No alarms are sent.
+**Sessions** (`#/sessions`) lists
 every agent's sessions, metadata only, and which ones it is working in now
 (active in the last 90 s, or a running board task's worker); "Show older"
 pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,

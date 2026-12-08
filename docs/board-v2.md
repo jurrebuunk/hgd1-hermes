@@ -195,7 +195,14 @@ time, since task runs don't record the session id.
    board's peer port (`/assign`, `/schedule`, `/calendar`); her skill says how
    to plan and track people's tasks. No reminders: Jurre decided against them
    (2026-12-08).
-6. **CalDAV** for the iPhone (section 5).
+6. **CalDAV** for the iPhone (section 5). Board 0.11.0 + dav 0.1.0: Radicale
+   with storage and login plugins (`dav/`) over the board's loopback API
+   (`board/dav.py`); a task is a VTODO, one with a start time also a VEVENT,
+   no VALARMs. Phones' own hrefs are kept (`dav_refs`). Agents' titles and
+   descriptions can't be edited from a phone (the intake doesn't); a phone's
+   edit is ignored and the board's version comes back. New items on an
+   agent's list wait in triage. Served at `kanban.buunk.org/dav` over WARP
+   (Radicale's `script_name`); `dav.buunk.org` stays free for something else.
 
 ## Phase 0 results (2026-12-07, live cluster)
 

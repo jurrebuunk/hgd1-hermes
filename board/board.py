@@ -65,6 +65,7 @@ import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
+import dav
 import people
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -83,6 +84,10 @@ PEOPLE_DB = os.environ.get("PEOPLE_DB", "")
 STORE = people.Store(PEOPLE_DB, os.environ.get("PEOPLE_SNAPSHOT") or None) if PEOPLE_DB else None
 # Agents with agent-board reach people's boards here, with the peer token.
 PEER_LISTEN = int(os.environ.get("PEER_LISTEN_PORT", "0"))
+# Radicale (../dav) in the same pod, on loopback only: dav.py's API.
+DAV_LISTEN = int(os.environ.get("DAV_LISTEN_PORT", "0"))
+DEVICE_PATH = re.compile(r"^/api/devices/(d_[0-9a-f]{8})/revoke$")
+DAV_PATH = re.compile(r"^/(items|move)/([a-z0-9][a-z0-9._-]{0,63})/([a-z0-9][a-z0-9._-]{0,63})(?:/([^/]{1,200}))?$")
 PEER_TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 PEER_PATH = re.compile(r"^/people/([a-z0-9][a-z0-9._-]{0,63})(/.*)$")
 # Any board's task for agents: /assign/<board>/<id>, /schedule/<board>/<id>.
@@ -996,8 +1001,34 @@ class Handler(BaseHTTPRequestHandler):
         print(f"unschedule {board_name}/{task_id} by {who}: {status}", flush=True)
         self.send(status, "application/json", json.dumps(payload).encode())
 
+    def devices_post(self, path):
+        """POST /api/devices {name}: a new app password and the iPhone profile
+        (both shown once); POST /api/devices/<id>/revoke."""
+        body = self.read_body()
+        if body is None:
+            return
+        user = self.who()
+        if not (STORE and is_person(user)):
+            self.send(503, "application/json", b'{"error":"phones are not configured (no PEOPLE_DB, or no username)"}')
+            return
+        match = DEVICE_PATH.match(path)
+        if match:
+            gone = dav.revoke(user, match.group(1))
+            print(f"device {match.group(1)} revoked by {user}: {gone}", flush=True)
+            self.send(200 if gone else 404, "application/json", json.dumps({"ok": gone}).encode())
+            return
+        name = body.get("name") if isinstance(body, dict) else None
+        device, password = dav.add_device(user, name if isinstance(name, str) else "iPhone")
+        print(f"device {device['id']} ({device['name']}) added by {user}", flush=True)
+        self.send(200, "application/json", json.dumps({
+            "device": device, "server": dav.HOST, "username": user, "password": password,
+            "profile": dav.profile(user, password, device)}).encode())
+
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/devices" or DEVICE_PATH.match(path):
+            self.devices_post(path)
+            return
         move_match, task_match = MOVE_PATH.match(path), TASK_PATH.match(path)
         if not (move_match or task_match or path == "/api/tasks"):
             self.send(404, "application/json", b'{"error":"not found"}')
@@ -1045,6 +1076,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/calendar":
             status, payload = calendar(urllib.parse.parse_qs(self.path.partition("?")[2]))
             self.send(status, "application/json", json.dumps(payload).encode())
+        elif path == "/api/devices":
+            user = self.who()
+            items = dav.devices(user) if STORE and is_person(user) else []
+            self.send(200, "application/json", json.dumps({"devices": items, "server": dav.HOST,
+                                                           "username": user, "enabled": bool(STORE)}).encode())
         elif path == "/api/me":
             self.send(200, "application/json", json.dumps(me(self.headers.get("Authorization", ""))).encode())
         elif self.path == "/api/board":
@@ -1155,12 +1191,92 @@ class PeerHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = handle_any
 
 
+class DavHandler(BaseHTTPRequestHandler):
+    """dav.py's API for Radicale in the same pod (loopback only, no token:
+    nothing else in the pod listens to it, and the Service doesn't expose it)."""
+    server_version = "kanban-board-dav"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def reply(self, status, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 256 * 1024:
+            return None
+        return self.rfile.read(length).decode("utf-8", "replace")
+
+    def handle_any(self):
+        path = urllib.parse.unquote(self.path.split("?", 1)[0])
+        if not STORE:
+            self.reply(503, {"error": "no PEOPLE_DB"})
+            return
+        try:
+            if self.command == "POST" and path == "/auth":
+                body = json.loads(self.body() or "{}")
+                self.reply(200, {"ok": dav.check(body.get("user"), body.get("password"))})
+                return
+            if self.command == "GET" and path.startswith("/collections/"):
+                self.reply(200, {"collections": dav.collections(path.rsplit("/", 1)[1])})
+                return
+            match = DAV_PATH.match(path)
+            if not match:
+                self.reply(404, {"error": "not found"})
+                return
+            what, user, board_name, href = match.groups()
+            if not dav.allowed(user, board_name):
+                self.reply(403, {"error": "not your list"})
+                return
+            who = f"{user} (phone)"
+            if what == "items" and self.command == "GET" and not href:
+                status, payload = 200, {"items": dav.items(user, board_name)}
+            elif what == "items" and self.command == "PUT" and href:
+                status, payload = dav.put(user, board_name, href, self.body() or "", who)
+            elif what == "items" and self.command == "DELETE" and href:
+                status, payload = dav.delete(user, board_name, href, who)
+            elif what == "move" and self.command == "POST" and href:
+                to = json.loads(self.body() or "{}").get("to")
+                status, payload = dav.move(user, board_name, href, to, who)
+            else:
+                status, payload = 405, {"error": "method not allowed"}
+        except Exception as error:  # Radicale shows a 500; the log says why
+            print(f"dav {self.command} {path}: {error!r}", flush=True)
+            self.reply(500, {"error": str(error)})
+            return
+        if self.command != "GET":
+            print(f"dav {self.command} {path}: {status}", flush=True)
+        self.reply(status, payload)
+
+    do_GET = do_POST = do_PUT = do_DELETE = handle_any
+
+
+class _Board:
+    """This module, as dav.py sees it: live (tests patch its globals)."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+dav.attach(_Board())
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["migrate-people"]:
         if not STORE or len(sys.argv) != 3 or sys.argv[2] not in AGENTS:
             raise SystemExit("usage: board.py migrate-people <agent> (with PEOPLE_DB set)")
         migrate_people(sys.argv[2])
         raise SystemExit(0)
+    if DAV_LISTEN:
+        dav_server = ThreadingHTTPServer(("127.0.0.1", DAV_LISTEN), DavHandler)
+        threading.Thread(target=dav_server.serve_forever, daemon=True).start()
+        print(f"phones (Radicale) on 127.0.0.1:{DAV_LISTEN}", flush=True)
     if PEER_LISTEN:
         peer = ThreadingHTTPServer(("0.0.0.0", PEER_LISTEN), PeerHandler)
         threading.Thread(target=peer.serve_forever, daemon=True).start()

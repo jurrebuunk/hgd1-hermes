@@ -1816,3 +1816,166 @@ body {
   flex: 0 100 auto;
   min-width: 0;
 }
+
+/* Your phone: one column, as designed. */
+.phone-main {
+  overflow-y: auto;
+  padding-bottom: 32px;
+}
+
+.phone-col {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.phone-head h1,
+.phone-head p {
+  margin: 0;
+}
+
+.phone-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.phone-card {
+  padding: 16px;
+  gap: 12px;
+}
+
+.phone-h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fw-heading);
+  cursor: default;
+}
+
+.phone-manual summary {
+  cursor: pointer;
+  min-height: 28px;
+}
+
+.phone-p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.phone-block {
+  width: 100%;
+}
+
+.phone-steps {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.phone-dl {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.phone-dl dd {
+  margin: 0;
+  color: var(--fw-heading);
+}
+
+.phone-password {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.phone-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-section h2 {
+  margin: 0;
+}
+
+.phone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--fw-border);
+  border-radius: var(--fw-r-md);
+  overflow: hidden;
+}
+
+.phone-list li,
+.phone-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.phone-list li {
+  border-bottom: 1px solid var(--fw-border);
+}
+
+.phone-list li:last-child {
+  border-bottom: 0;
+}
+
+.phone-device {
+  border: 1px solid var(--fw-border);
+  border-radius: var(--fw-r-sm);
+}
+
+.phone-device > .fw-icon {
+  color: var(--fw-muted);
+}
+
+.phone-list-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--fw-border-strong);
+  border-radius: 3px;
+}
+
+.phone-swatch-me {
+  background: var(--fw-surface-2);
+  border-radius: 999px;
+}
+
+.phone-swatch-agent {
+  background: var(--fw-accent);
+}
+
+.phone-swatch-job {
+  border-style: dashed;
+}
+
+.phone-revoke {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.phone-bottom-space {
+  height: 72px;
+}
