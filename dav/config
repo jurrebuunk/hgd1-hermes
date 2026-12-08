@@ -1,0 +1,25 @@
+# Radicale in front of the kanban board (board/dav.py): it keeps nothing;
+# lists and tasks come from the board over loopback.
+[server]
+hosts = 0.0.0.0:5232
+max_content_length = 262144
+
+[auth]
+type = radicale_kanban.auth
+# App passwords are PBKDF2-hashed: don't re-check every request.
+cache_logins = True
+cache_successful_logins_expiry = 300
+cache_failed_logins_expiry = 30
+
+[rights]
+type = owner_only
+
+[storage]
+type = radicale_kanban.storage
+
+[web]
+type = none
+
+[logging]
+level = info
+mask_passwords = True

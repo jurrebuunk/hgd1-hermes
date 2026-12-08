@@ -54,11 +54,11 @@ export function useNarrow(): boolean {
   return narrow;
 }
 
-// The page, from the address: #/calendar, #/sessions, else the board.
-export type Route = "board" | "calendar" | "sessions";
+// The page, from the address: #/calendar, #/sessions, #/phone, else the board.
+export type Route = "board" | "calendar" | "sessions" | "phone";
 const routeOf = (hash: string): Route => {
   const page = hash.replace(/^#\/?/, "");
-  return page === "sessions" || page === "calendar" ? page : "board";
+  return page === "sessions" || page === "calendar" || page === "phone" ? page : "board";
 };
 
 export function useRoute(): Route {

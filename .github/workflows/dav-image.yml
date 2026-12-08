@@ -1,0 +1,84 @@
+name: DAV image
+
+# Builds dav/ (Radicale with the kanban board's plugins; their tests run
+# first). On main it publishes ghcr.io/jurrebuunk/hgd1-hermes-dav:<dav/VERSION>
+# once: a version that is already published is never overwritten, so bump
+# dav/VERSION with every change to dav/.
+on:
+  push:
+    branches: [main]
+    paths: ["dav/**", ".github/workflows/dav-image.yml"]
+  pull_request:
+    paths: ["dav/**", ".github/workflows/dav-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write      # push to ghcr.io
+  id-token: write      # sign the provenance attestation
+  attestations: write  # store it on GitHub
+
+concurrency:
+  group: dav-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/jurrebuunk/hgd1-hermes-dav
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Plugin tests
+        run: |
+          pip install radicale==3.9.3
+          python3 dav/test_plugin.py -v
+
+      - name: Version
+        id: version
+        run: echo "tag=$(cat dav/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Not published yet
+        if: github.event_name != 'pull_request'
+        run: |
+          if docker manifest inspect "$IMAGE:${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:${{ steps.version.outputs.tag }} already exists; bump dav/VERSION"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: dav
+          file: dav/Dockerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.tag }}
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Digest
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "Image: $IMAGE:${{ steps.version.outputs.tag }}@${{ steps.build.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"

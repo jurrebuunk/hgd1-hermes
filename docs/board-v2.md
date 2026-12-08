@@ -192,7 +192,14 @@ time, since task runs don't record the session id.
    onto the week, details; phones: week strip and the day as a list). Day and
    month views are left for later.
 5. **bitch** manages people's tasks (section 4).
-6. **CalDAV** for the iPhone (section 5).
+6. **CalDAV** for the iPhone (section 5). Board 0.11.0 + dav 0.1.0: Radicale
+   with storage and login plugins (`dav/`) over the board's loopback API
+   (`board/dav.py`); a task is a VTODO, one with a start time also a VEVENT,
+   no VALARMs. Phones' own hrefs are kept (`dav_refs`). Agents' titles and
+   descriptions can't be edited from a phone (the intake doesn't); a phone's
+   edit is ignored and the board's version comes back. New items on an
+   agent's list wait in triage. Still to do: the Radicale container, Service
+   port, and the `dav.buunk.org` route (WARP or public: the open question).
 
 ## Phase 0 results (2026-12-07, live cluster)
 

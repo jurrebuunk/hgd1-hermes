@@ -847,5 +847,101 @@ class ScheduleHttp(unittest.TestCase):
         self.assertIn("unschedule bob/t_1 by jurre: 200", logged)
 
 
+class Phones(unittest.TestCase):
+    """dav.py: tasks as iCalendar for Radicale, and app passwords."""
+
+    def setUp(self):
+        self.store = board.people.Store(":memory:")
+        self.patches = [mock.patch.object(board, "STORE", self.store), mock.patch.object(board, "AGENTS", ["bitch", "bob"]),
+                        mock.patch.object(board, "MOVE_TOKEN", "m"), mock.patch.object(board, "TOKEN", "r"),
+                        mock.patch("builtins.print")]
+        for p in self.patches:
+            p.start()
+        board.dav.attach(board._Board())
+        self.dav = board.dav
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_app_passwords(self):
+        device, password = self.dav.add_device("jurre", "iPhone")
+        self.assertTrue(self.dav.check("jurre", password))
+        self.assertFalse(self.dav.check("jurre", password + "x"))
+        self.assertFalse(self.dav.check("rinze", password))
+        self.assertFalse(self.dav.check("bob", password))  # agents never log in
+        self.assertEqual([d["name"] for d in self.dav.devices("jurre")], ["iPhone"])
+        self.assertIsNotNone(self.dav.devices("jurre")[0]["last_used"])
+        profile = self.dav.profile("jurre", password, device)
+        self.assertIn("<string>jurre</string>", profile)
+        self.assertIn("com.apple.caldav.account", profile)
+        self.assertTrue(self.dav.revoke("jurre", device["id"]))
+        self.assertFalse(self.dav.check("jurre", password))
+        # Hashed, never stored as given.
+        self.assertNotIn(password, str([dict(r) for r in self.store.db.execute("SELECT * FROM devices")]))
+
+    def test_lists_and_who_may_see_them(self):
+        names = [c["name"] for c in self.dav.collections("jurre")]
+        self.assertEqual(names, ["jurre", "bitch", "bob", "routines"])
+        self.assertTrue(self.dav.allowed("jurre", "bob"))
+        self.assertFalse(self.dav.allowed("jurre", "rinze"))  # someone else's board
+        self.assertEqual(self.dav.collections("bob"), [])
+
+    def test_a_task_as_todo_and_event_and_back(self):
+        task = self.store.create("jurre", {"title": "Swap the UPS; rack 1", "body": "Spare in B2,\nlabel it", "priority": 3})
+        self.store.set_schedule("jurre", task["id"], "at", 1796893200, 1796896800)
+        items = {i["href"]: i["ics"] for i in self.dav.items("jurre", "jurre")}
+        todo, event = items[f"{task['id']}.ics"], items[f"{task['id']}-at.ics"]
+        self.assertIn("BEGIN:VTODO", todo)
+        self.assertIn("SUMMARY:Swap the UPS\\; rack 1", todo)
+        self.assertIn("PRIORITY:1", todo)
+        self.assertIn("DTSTART:20261210T090000Z", todo)
+        self.assertNotIn("VALARM", todo + event)  # no reminders on the phone
+        self.assertIn("BEGIN:VEVENT", event)
+        kind, props = self.dav.parse(todo)
+        self.assertEqual((kind, self.dav.text_of(props, "SUMMARY")), ("VTODO", "Swap the UPS; rack 1"))
+        self.assertEqual(self.dav.text_of(props, "DESCRIPTION"), "Spare in B2,\nlabel it")
+
+    def test_phone_edits_become_board_changes(self):
+        task = self.store.create("jurre", {"title": "Old title"})
+        href = f"{task['id']}.ics"
+        ics = self.dav.calendar(["BEGIN:VTODO", "UID:x", "SUMMARY:New title", "STATUS:COMPLETED",
+                                 "DUE;VALUE=DATE:20261211", "PRIORITY:5", "END:VTODO"])
+        status, _ = self.dav.put("jurre", "jurre", href, ics, "jurre (phone)")
+        self.assertEqual(status, 200)
+        got = self.store.task("jurre", task["id"])
+        self.assertEqual((got["title"], got["status"], got["priority"]), ("New title", "done", 2))
+        row = self.store.schedule_of("jurre", task["id"])
+        self.assertEqual(row["kind"], "due")
+        self.assertTrue(self.dav.is_end_of_day(row["start"]))
+        # Deleting it on the phone archives it.
+        self.assertEqual(self.dav.delete("jurre", "jurre", href, "jurre (phone)")[0], 204)
+        self.assertEqual(self.store.task("jurre", task["id"])["status"], "archived")
+
+    def test_new_items_keep_the_phones_href(self):
+        ics = self.dav.calendar(["BEGIN:VTODO", "UID:abc@phone", "SUMMARY:Buy cable ties", "END:VTODO"])
+        status, payload = self.dav.put("jurre", "jurre", "ABC-123.ics", ics, "jurre (phone)")
+        self.assertEqual(status, 201)
+        hrefs = [i["href"] for i in self.dav.items("jurre", "jurre")]
+        self.assertEqual(hrefs, ["ABC-123.ics"])
+        self.assertEqual(self.store.task("jurre", payload["task"])["status"], "todo")
+
+    def test_refusals(self):
+        ics = self.dav.calendar(["BEGIN:VEVENT", "UID:r", "SUMMARY:x", "DTSTART:20261209T080000Z", "END:VEVENT"])
+        self.assertEqual(self.dav.put("jurre", "routines", "r.ics", ics, "p")[0], 403)
+        repeating = self.dav.calendar(["BEGIN:VEVENT", "UID:r", "SUMMARY:x", "DTSTART:20261209T080000Z",
+                                       "RRULE:FREQ=DAILY", "END:VEVENT"])
+        self.assertEqual(self.dav.put("jurre", "jurre", "r.ics", repeating, "p")[0], 400)
+        self.assertEqual(self.dav.put("jurre", "jurre", "../x.ics", ics, "p")[0], 400)
+        self.assertEqual(self.dav.put("jurre", "jurre", "x.ics", "not ics", "p")[0], 400)
+
+    def test_ics_lines_are_folded(self):
+        text = self.dav.calendar(["BEGIN:VTODO", "SUMMARY:" + "é" * 100, "END:VTODO"])
+        for line in text.split("\r\n"):
+            self.assertLessEqual(len(line.encode()), 75)
+        _, props = self.dav.parse(text)
+        self.assertEqual(self.dav.text_of(props, "SUMMARY"), "é" * 100)
+
+
 if __name__ == "__main__":
     unittest.main()

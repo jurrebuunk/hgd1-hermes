@@ -156,6 +156,12 @@ class Store:
             if "priority" in change:
                 sets.append("priority = ?")
                 args.append(change["priority"])
+            # Title and description: only from the board itself (dav.py), never
+            # through the intake-shaped API (check_patch doesn't allow them).
+            for key in ("title", "body"):
+                if key in change:
+                    sets.append(f"{key} = ?")
+                    args.append(change[key])
             self.db.execute(f"UPDATE tasks SET {', '.join(sets)} WHERE id = ?", (*args, task_id))
             row = self.db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         self.save()

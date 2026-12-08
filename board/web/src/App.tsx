@@ -23,6 +23,7 @@ import { TaskPanel } from "./TaskPanel";
 import { NewTaskDialog, type CreateFn } from "./NewTask";
 import { SessionsPage, workingCount, type SessionsData } from "./Sessions";
 import { CalendarPage } from "./Calendar";
+import { PhonePage } from "./Phone";
 import { WhenChip, type Schedule, type When } from "./When";
 import { AgentAvatar, age, initials, useNarrow, useRoute, when } from "./shared";
 import {
@@ -599,6 +600,9 @@ export function App() {
             }
           >
             {userName && <MenuLabel>{user?.email || userName}</MenuLabel>}
+            <MenuItem icon={<Icon name="mobile" />} onClick={() => location.assign("#/phone")}>
+              Your phone
+            </MenuItem>
             <MenuItem icon={<Icon name="logout" />} onClick={() => location.assign("oauth2/sign_out")}>
               Log out
             </MenuItem>
@@ -606,7 +610,9 @@ export function App() {
         </div>
       </header>
 
-      {route === "sessions" ? (
+      {route === "phone" ? (
+        <PhonePage agents={agents.map((a) => a.name)} narrow={narrow} />
+      ) : route === "sessions" ? (
         <SessionsPage data={sessions} error={sessionsError} agentIndex={agentIndex} narrow={narrow} />
       ) : route === "calendar" ? (
         <CalendarPage
