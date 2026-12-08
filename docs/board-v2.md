@@ -203,6 +203,9 @@ time, since task runs don't record the session id.
    edit is ignored and the board's version comes back. New items on an
    agent's list wait in triage. Served at `kanban.buunk.org/dav` over WARP
    (Radicale's `script_name`); `dav.buunk.org` stays free for something else.
+   0.11.1: a list per person (colleagues too: task management, not private
+   calendars), per agent, and per agent's routines, each with its own colour;
+   colours and names set on a phone are kept per person (`dav_meta`).
 
 ## Phase 0 results (2026-12-07, live cluster)
 

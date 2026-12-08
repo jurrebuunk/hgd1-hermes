@@ -3,10 +3,11 @@ in the same pod (../dav, at kanban.buunk.org/dav), plus app passwords and the
 iPhone profile.
 
 Each person who connects sees lists (calendars) named after boards: their
-own board, and each agent's. Every open task is a VTODO (Reminders on an
+own, each colleague's, and each agent's, each with its own colour (a phone
+may change colours and names; they're kept per person). Every open task is a VTODO (Reminders on an
 iPhone); a task with a start time is also a VEVENT (Calendar). There are no
-alarms: nothing on the phone pings unless its owner adds one. A read-only
-"Agent routines" calendar has the agents' cron jobs for the coming weeks.
+alarms: nothing on the phone pings unless its owner adds one. Each agent's
+cron jobs for the coming weeks are a read-only "<agent>: routines" calendar.
 
 Changes on the phone come back as the board's own operations: a new item is
 a new task (in triage for an agent, todo for a person), ticking it off is
@@ -18,7 +19,8 @@ doesn't edit them).
 Radicale calls the loopback API (board.py's DAV listener, 127.0.0.1 only):
 
   POST   /auth                          {user, password} -> {ok}
-  GET    /collections/<user>            [{name, displayname, color, readonly}]
+  GET    /collections/<user>            [{name, displayname, color, readonly, props}]
+  PUT    /meta/<user>/<board>           {props}: what the phone set on the list
   GET    /items/<user>/<board>          [{href, ics, modified}]
   PUT    /items/<user>/<board>/<href>   text/calendar -> {href, ics}
   DELETE /items/<user>/<board>/<href>
@@ -28,6 +30,7 @@ Phones choose their own file names (hrefs) for what they create; the
 dav_refs table keeps which href is which task, so items never jump.
 """
 import hashlib
+import json
 import hmac
 import os
 import re
@@ -43,11 +46,18 @@ B = None  # board.py, set by attach()
 HOST = os.environ.get("DAV_HOST", "kanban.buunk.org")
 PREFIX = "/dav"
 TZ = ZoneInfo(os.environ.get("DAV_TZ", "Europe/Amsterdam"))
-ROUTINES = "routines"
+# Each agent's cron jobs: a read-only list "routines-<agent>".
+ROUTINES = "routines-"
 DONE_DAYS = 14          # done tasks stay on the phone this long
 ROUTINE_DAYS = 28       # cron occurrences shown ahead
 PBKDF2_ROUNDS = 120_000
-COLORS = {"person": "#9AA3AE", 0: "#7C8CF8", 1: "#5AA9E6", 2: "#57C785", 3: "#E9B949"}
+# Defaults (a phone may change them; dav_meta keeps that per person): you
+# green, each colleague and each agent a colour of their own.
+ME_COLOR = "#34C759"
+PEOPLE_COLORS = ["#FF9500", "#FF2D55", "#AF52DE", "#A2845E", "#FFCC00", "#64D2FF"]
+AGENT_COLORS = ["#7C5CFF", "#0A84FF", "#30B0C7", "#5E5CE6", "#FF6B6B"]
+# What a phone may set on a list (PROPPATCH), kept per person.
+META_KEYS = {"ICAL:calendar-color", "D:displayname", "ICAL:calendar-order", "C:calendar-description"}
 HREF = re.compile(r"^[A-Za-z0-9_.@:+-]{1,200}\.ics$")
 
 SCHEMA = """
@@ -70,6 +80,13 @@ CREATE TABLE IF NOT EXISTS dav_refs (
     PRIMARY KEY (board, href)
 );
 CREATE INDEX IF NOT EXISTS dav_refs_task ON dav_refs (board, task_id, kind);
+-- What a person's phone set on a list (colour, name, order), per person.
+CREATE TABLE IF NOT EXISTS dav_meta (
+    user  TEXT NOT NULL,
+    board TEXT NOT NULL,
+    props TEXT NOT NULL,
+    PRIMARY KEY (user, board)
+);
 """
 
 
@@ -347,18 +364,64 @@ def text_of(props, name):
 
 # --- collections and items ---------------------------------------------------
 
+def is_routines(board):
+    return board.startswith(ROUTINES) and board[len(ROUTINES):] in B.AGENTS
+
+
+def people():
+    """Everyone with a board, in a fixed order (so colours don't move)."""
+    return sorted(p for p in (B.STORE.boards() if B.STORE else []) if B.is_person(p) and not p.startswith(ROUTINES))
+
+
 def collections(user):
+    """The lists a person sees: their own board, each colleague's, each
+    agent's, and each agent's routines (read-only). With what their phone
+    set on them (colour, name, order) over the defaults."""
     if not B.is_person(user):
         return []
-    out = [{"name": user, "displayname": "Mine", "color": COLORS["person"], "readonly": False}]
+    out = [{"name": user, "displayname": user.capitalize(), "color": ME_COLOR, "readonly": False, "kind": "me"}]
+    others = [p for p in people() if p != user]
+    for i, person in enumerate(others):
+        out.append({"name": person, "displayname": person.capitalize(),
+                    "color": PEOPLE_COLORS[i % len(PEOPLE_COLORS)], "readonly": False, "kind": "person"})
     for i, agent in enumerate(B.AGENTS):
-        out.append({"name": agent, "displayname": agent, "color": COLORS.get(i, "#5AA9E6"), "readonly": False})
-    out.append({"name": ROUTINES, "displayname": "Agent routines", "color": "#8A8F98", "readonly": True})
+        out.append({"name": agent, "displayname": agent, "color": AGENT_COLORS[i % len(AGENT_COLORS)],
+                    "readonly": False, "kind": "agent"})
+    for i, agent in enumerate(B.AGENTS):
+        out.append({"name": ROUTINES + agent, "displayname": f"{agent}: routines",
+                    "color": AGENT_COLORS[i % len(AGENT_COLORS)], "readonly": True, "kind": "routines"})
+    stored = saved_meta(user)
+    for c in out:
+        c["props"] = stored.get(c["name"], {})
     return out
 
 
+def saved_meta(user):
+    with B.STORE.lock:
+        rows = B.STORE.db.execute("SELECT board, props FROM dav_meta WHERE user = ?", (user,)).fetchall()
+    return {r["board"]: json.loads(r["props"]) for r in rows}
+
+
+def set_meta(user, board, props):
+    """Keep what a phone set on a list (only colour, name, order, description)."""
+    if not allowed(user, board) or not isinstance(props, dict):
+        return 403, {"error": "not your list"}
+    kept = {k: str(v)[:200] for k, v in props.items() if k in META_KEYS and v is not None}
+    with B.STORE.lock:
+        B.STORE.db.execute("INSERT OR REPLACE INTO dav_meta (user, board, props) VALUES (?, ?, ?)",
+                           (user, board, json.dumps(kept)))
+    B.STORE.save()
+    return 200, {"props": kept}
+
+
 def allowed(user, board):
-    return B.is_person(user) and (board == user or board in B.AGENTS or board == ROUTINES)
+    """A person sees every person's board (task management, not private
+    calendars), every agent's, and the agents' routines."""
+    if not B.is_person(user) or not isinstance(board, str):
+        return False
+    if board.startswith(ROUTINES):  # reserved for agents' routines, never a person
+        return is_routines(board)
+    return board in B.AGENTS or B.is_person(board)
 
 
 def _refs(board):
@@ -411,8 +474,8 @@ def board_tasks(board):
 
 def items(user, board):
     """[{href, ics, modified}] of one list."""
-    if board == ROUTINES:
-        return routine_items()
+    if is_routines(board):
+        return routine_items(board[len(ROUTINES):])
     refs = _refs(board)
     by_task = {(r["task_id"], r["kind"]): r for r in refs}
     out = []
@@ -432,12 +495,12 @@ def items(user, board):
     return out
 
 
-def routine_items():
+def routine_items(agent):
     now = time.time()
     status, payload = B.calendar({"from": [str(int(now) - 86400)], "to": [str(int(now) + ROUTINE_DAYS * 86400)]})
     out = []
     for item in (payload.get("items", []) if status == 200 else []):
-        if item.get("type") != "job":
+        if item.get("type") != "job" or item.get("board") != agent:
             continue
         start = int(item["start"])
         uid = f"job-{item['board']}-{item.get('id')}-{start}@kanban.buunk.org"
@@ -460,7 +523,7 @@ def _task_of(board, href):
 
 def put(user, board, href, text, who):
     """A phone's new or changed item: (status, payload)."""
-    if board == ROUTINES:
+    if is_routines(board):
         return 403, {"error": "Agent routines are read-only"}
     if not HREF.match(href):
         return 400, {"error": "bad href"}
@@ -495,9 +558,10 @@ def _when(kind, props):
 
 def _create(user, board, href, kind, props, uid, who):
     title = (text_of(props, "SUMMARY") or "").strip() or "(untitled)"
-    body = {"title": title[:300], "assignee": {"kind": "person" if board == user else "agent", "name": board},
+    person = B.is_person(board)
+    body = {"title": title[:300], "assignee": {"kind": "person" if person else "agent", "name": board},
             # An agent starts what's in ready: from a phone it waits in triage for an OK.
-            "start": "todo" if board == user else "triage"}
+            "start": "todo" if person else "triage"}
     if text_of(props, "DESCRIPTION"):
         body["body"] = text_of(props, "DESCRIPTION")[:60000]
     prio = first(props, "PRIORITY")[1]
@@ -563,7 +627,7 @@ def _update(board, href, task_id, task, current, kind, props, uid, who):
 
 
 def delete(user, board, href, who):
-    if board == ROUTINES:
+    if is_routines(board):
         return 403, {"error": "Agent routines are read-only"}
     task_id, kind = _task_of(board, href)
     if not task_id:
@@ -582,7 +646,7 @@ def delete(user, board, href, who):
 
 def move(user, board, href, to, who):
     """Moving an item to another list hands the task to that board."""
-    if board == ROUTINES or to == ROUTINES or not allowed(user, to):
+    if is_routines(board) or not isinstance(to, str) or is_routines(to) or not allowed(user, to):
         return 403, {"error": "can't move there"}
     task_id, _ = _task_of(board, href)
     if not task_id:

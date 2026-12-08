@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TODO = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VTODO\r\nUID:{uid}\r\n"
         "DTSTAMP:20261208T090000Z\r\nSUMMARY:{title}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n")
 SEEN = []
+META = {}
 ITEMS = {"jurre": {"p_1.ics": TODO.format(uid="p_1", title="Swap the UPS battery")}, "bob": {}}
 
 
@@ -49,17 +50,22 @@ class FakeBoard(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": given == {"user": "jurre", "password": "app-pass"}})
         if path == "/collections/jurre":
             return self.reply(200, {"collections": [
-                {"name": "jurre", "displayname": "Mine", "color": "#999999", "readonly": False},
-                {"name": "bob", "displayname": "bob", "color": "#5AA9E6", "readonly": False},
-                {"name": "routines", "displayname": "Agent routines", "color": "#888888", "readonly": True}]})
-        m = re.fullmatch(r"/items/jurre/(\w+)(?:/(.+))?", path)
+                {"name": "jurre", "displayname": "Jurre", "color": "#34C759", "readonly": False, "props": META.get("jurre", {})},
+                {"name": "bob", "displayname": "bob", "color": "#0A84FF", "readonly": False, "props": META.get("bob", {})},
+                {"name": "routines-bob", "displayname": "bob: routines", "color": "#0A84FF", "readonly": True,
+                 "props": META.get("routines-bob", {})}]})
+        m = re.fullmatch(r"/meta/jurre/([\w-]+)", path)
+        if m and self.command == "PUT":
+            META[m.group(1)] = {k: v for k, v in json.loads(body)["props"].items() if k == "ICAL:calendar-color"}
+            return self.reply(200, {"props": META[m.group(1)]})
+        m = re.fullmatch(r"/items/jurre/([\w-]+)(?:/(.+))?", path)
         if m:
             board, href = m.groups()
             items = ITEMS.setdefault(board, {})
             if self.command == "GET":
                 return self.reply(200, {"items": [{"href": h, "ics": t, "modified": 1796720000} for h, t in items.items()]})
             if self.command == "PUT":
-                if board == "routines":
+                if board.startswith("routines-"):
                     return self.reply(403, {"error": "read-only"})
                 items[href] = body
                 return self.reply(201, {"href": href})
@@ -124,7 +130,7 @@ class Plugin(unittest.TestCase):
     def test_the_lists_come_from_the_board(self):
         status, xml = dav("PROPFIND", "/jurre/", PROPFIND, headers={"Depth": "1"})
         self.assertEqual(status, 207)
-        for name in ("Mine", "bob", "Agent routines"):
+        for name in ("Jurre", "bob", "bob: routines"):
             self.assertIn(f"<displayname>{name}</displayname>", xml)
         self.assertIn('name="VTODO"', xml)
         # Phones can't make lists of their own.
@@ -145,7 +151,7 @@ class Plugin(unittest.TestCase):
         self.assertEqual(dav("DELETE", "/jurre/bob/new-1.ics")[0], 200)
         self.assertNotIn("new-1.ics", ITEMS["bob"])
         # The board refuses: the phone gets an error, nothing is stored here.
-        self.assertGreaterEqual(dav("PUT", "/jurre/routines/x.ics", TODO.format(uid="x", title="x"),
+        self.assertGreaterEqual(dav("PUT", "/jurre/routines-bob/x.ics", TODO.format(uid="x", title="x"),
                                     headers={"Content-Type": "text/calendar"})[0], 400)
 
     def test_served_under_dav_and_found_from_well_known(self):
@@ -156,6 +162,15 @@ class Plugin(unittest.TestCase):
         conn.request("PROPFIND", "/.well-known/caldav", headers={"X-Forwarded-For": "10.0.0.1"})
         r = conn.getresponse()
         self.assertEqual((r.status, r.getheader("Location")), (301, "/dav/"))
+
+    def test_a_colour_set_on_the_phone_is_kept_by_the_board(self):
+        patch = ('<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/">'
+                 "<d:set><d:prop><a:calendar-color>#FF2D55FF</a:calendar-color></d:prop></d:set></d:propertyupdate>")
+        self.assertEqual(dav("PROPPATCH", "/jurre/bob/", patch)[0], 207)
+        self.assertEqual(META.get("bob"), {"ICAL:calendar-color": "#FF2D55FF"})
+        find = ('<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/">'
+                "<d:prop><a:calendar-color/></d:prop></d:propfind>")
+        self.assertIn("#FF2D55FF", dav("PROPFIND", "/jurre/bob/", find, headers={"Depth": "0"})[1])
 
     def test_someone_elses_lists_are_not_there(self):
         self.assertIn(dav("PROPFIND", "/rinze/", PROPFIND, headers={"Depth": "1"})[0], (403, 404))

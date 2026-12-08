@@ -2,7 +2,7 @@
 
 Every request goes to the board's loopback API (board/dav.py, KANBAN_DAV_API):
 a person's principal holds one calendar per board they may see (their own,
-each agent's, and the read-only agent routines), and each calendar's items
+each colleague's, each agent's, and each agent's read-only routines), and each calendar's items
 are that board's tasks as iCalendar. Uploads, deletes and moves become the
 board's own operations. The calendars themselves come from the board, so
 phones can't create, rename or delete them (MKCALENDAR is refused).
@@ -111,11 +111,19 @@ class Collection(storage.BaseCollection):
                     "ICAL:calendar-color": self._meta.get("color") or "#5AA9E6",
                     "C:supported-calendar-component-set": "VEVENT" if self._meta.get("readonly") else "VEVENT,VTODO",
                     "C:calendar-description": "read-only" if self._meta.get("readonly") else "kanban.buunk.org"}
+            # What this person's phone set (colour, name, order) wins.
+            meta.update(self._meta.get("props") or {})
         return meta if key is None else meta.get(key)
 
     def set_meta(self, props):
-        # Colours and order a phone sets stay on the phone.
-        pass
+        """A phone changed a list's colour, name or order: kept by the
+        board, per person, so it sticks and shows on their other devices."""
+        user, board = self._board()
+        if not board:
+            return
+        kept = api("PUT", f"/meta/{user}/{board}", body={"props": dict(props)}).get("props", {})
+        if self._meta is not None:
+            self._meta = {**self._meta, "props": kept}
 
     @property
     def last_modified(self):

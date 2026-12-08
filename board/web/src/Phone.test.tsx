@@ -24,7 +24,16 @@ function server() {
           return json(200, { ok: true });
         }
       }
-      if (url === "api/devices") return json(200, { devices, server: "kanban.buunk.org", username: "jurre", enabled: true });
+      if (url === "api/devices")
+        return json(200, {
+          devices, server: "kanban.buunk.org", username: "jurre", enabled: true,
+          lists: [
+            { name: "jurre", displayname: "Jurre", color: "#34C759", readonly: false, kind: "me", props: {} },
+            { name: "rinze", displayname: "Rinze", color: "#FF9500", readonly: false, kind: "person", props: {} },
+            { name: "bob", displayname: "bob", color: "#0A84FF", readonly: false, kind: "agent", props: { "D:displayname": "Bob" } },
+            { name: "routines-bob", displayname: "bob: routines", color: "#0A84FF", readonly: true, kind: "routines", props: {} },
+          ],
+        });
       if (url === "api/board") return json(200, { agents: [{ name: "bitch", ok: true, error: null }, { name: "bob", ok: true, error: null }], columns: [], tasks: [], people: true, people_boards: [] });
       if (url === "api/me") return json(200, { name: "Jurre", username: "jurre", email: "", picture: "" });
       return json(404, { error: "not found" });
@@ -48,9 +57,9 @@ describe("your phone", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Tasks on your iPhone" })).toBeTruthy();
-    // The lists: mine, each agent, and the read-only routines.
-    expect(screen.getByText("Mine")).toBeTruthy();
-    expect(screen.getByText("Agent routines")).toBeTruthy();
+    // The lists: mine, each colleague, each agent (as renamed on the phone),
+    // each agent's read-only routines.
+    for (const name of ["Jurre", "Rinze", "Bob", "bob: routines"]) expect(await screen.findByText(name)).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Download profile" }));
     });

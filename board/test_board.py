@@ -881,11 +881,45 @@ class Phones(unittest.TestCase):
         self.assertNotIn(password, str([dict(r) for r in self.store.db.execute("SELECT * FROM devices")]))
 
     def test_lists_and_who_may_see_them(self):
-        names = [c["name"] for c in self.dav.collections("jurre")]
-        self.assertEqual(names, ["jurre", "bitch", "bob", "routines"])
-        self.assertTrue(self.dav.allowed("jurre", "bob"))
-        self.assertFalse(self.dav.allowed("jurre", "rinze"))  # someone else's board
+        self.store.create("rinze", {"title": "Rinze's"})
+        lists = self.dav.collections("jurre")
+        self.assertEqual([c["name"] for c in lists],
+                         ["jurre", "rinze", "bitch", "bob", "routines-bitch", "routines-bob"])
+        self.assertEqual([c["displayname"] for c in lists],
+                         ["Jurre", "Rinze", "bitch", "bob", "bitch: routines", "bob: routines"])
+        # A colour each (the routines share their agent's), only routines read-only.
+        self.assertEqual(len({c["color"] for c in lists[:4]}), 4)
+        self.assertEqual(lists[4]["color"], lists[2]["color"])
+        self.assertEqual([c["readonly"] for c in lists], [False] * 4 + [True] * 2)
+        # Colleagues' boards too: task management, not private calendars.
+        self.assertTrue(self.dav.allowed("jurre", "rinze"))
+        self.assertTrue(self.dav.allowed("jurre", "routines-bob"))
+        self.assertFalse(self.dav.allowed("jurre", "routines-nobody"))
         self.assertEqual(self.dav.collections("bob"), [])
+        # Rinze sees Jurre's board (once it has a task) as a colleague's,
+        # with her own in green.
+        self.store.create("jurre", {"title": "Jurre's"})
+        theirs = self.dav.collections("rinze")
+        self.assertEqual([(c["name"], c["color"]) for c in theirs[:2]],
+                         [("rinze", self.dav.ME_COLOR), ("jurre", self.dav.PEOPLE_COLORS[0])])
+
+    def test_colours_and_names_set_on_a_phone_stick_per_person(self):
+        status, payload = self.dav.set_meta("jurre", "bob", {"ICAL:calendar-color": "#FF0000FF", "D:displayname": "Bob",
+                                                             "C:calendar-timezone": "dropped", "tag": "dropped"})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["props"], {"ICAL:calendar-color": "#FF0000FF", "D:displayname": "Bob"})
+        bob = next(c for c in self.dav.collections("jurre") if c["name"] == "bob")
+        self.assertEqual(bob["props"], {"ICAL:calendar-color": "#FF0000FF", "D:displayname": "Bob"})
+        self.store.create("rinze", {"title": "x"})
+        self.assertEqual(next(c for c in self.dav.collections("rinze") if c["name"] == "bob")["props"], {})
+        self.assertEqual(self.dav.set_meta("bob", "bob", {})[0], 403)
+
+    def test_a_new_item_on_a_colleagues_list_is_theirs(self):
+        ics = self.dav.calendar(["BEGIN:VTODO", "UID:c@phone", "SUMMARY:For Rinze", "END:VTODO"])
+        status, payload = self.dav.put("jurre", "rinze", "C-1.ics", ics, "jurre (phone)")
+        self.assertEqual(status, 201)
+        task = self.store.task("rinze", payload["task"])
+        self.assertEqual((task["title"], task["status"]), ("For Rinze", "todo"))
 
     def test_a_task_as_todo_and_event_and_back(self):
         task = self.store.create("jurre", {"title": "Swap the UPS; rack 1", "body": "Spare in B2,\nlabel it", "priority": 3})
@@ -928,7 +962,7 @@ class Phones(unittest.TestCase):
 
     def test_refusals(self):
         ics = self.dav.calendar(["BEGIN:VEVENT", "UID:r", "SUMMARY:x", "DTSTART:20261209T080000Z", "END:VEVENT"])
-        self.assertEqual(self.dav.put("jurre", "routines", "r.ics", ics, "p")[0], 403)
+        self.assertEqual(self.dav.put("jurre", "routines-bob", "r.ics", ics, "p")[0], 403)
         repeating = self.dav.calendar(["BEGIN:VEVENT", "UID:r", "SUMMARY:x", "DTSTART:20261209T080000Z",
                                        "RRULE:FREQ=DAILY", "END:VEVENT"])
         self.assertEqual(self.dav.put("jurre", "jurre", "r.ics", repeating, "p")[0], 400)

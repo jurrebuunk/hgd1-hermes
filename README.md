@@ -94,8 +94,9 @@ and `week`. **Phones** (`#/phone`, in the account menu): CalDAV for Calendar and
 Reminders, at `kanban.buunk.org/dav` (over WARP, like the board; the ingress
 sends `/dav` and `/.well-known/caldav` to Radicale, not OAuth2 Proxy). Radicale (`dav/`, image `ghcr.io/jurrebuunk/hgd1-hermes-dav`) keeps
 nothing: its plugins ask the board, on loopback (`board/dav.py`,
-`DAV_LISTEN_PORT`), for the lists (your board, each agent's, and the read-only
-"Agent routines") and the tasks as iCalendar, and turn what the phone changes
+`DAV_LISTEN_PORT`), for the lists (your board, each colleague's, each agent's, and each agent's
+read-only routines; each its own colour, and a colour or name changed on the
+phone is kept per person) and the tasks as iCalendar, and turn what the phone changes
 into the board's own operations. A person logs in with an app password made
 on that page (PBKDF2-hashed in the people database, revocable); "Download
 profile" gives an iPhone configuration profile with one. No alarms are sent.

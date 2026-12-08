@@ -7,7 +7,15 @@ import { Alert, Badge, Button, Card, Icon, Spinner } from "@flatwork-ui/react";
 import { age } from "./shared";
 
 type Device = { id: string; name: string; created_at: number; last_used: number | null };
-type Devices = { devices: Device[]; server: string; username: string; enabled: boolean };
+type PhoneList = {
+  name: string;
+  displayname: string;
+  color: string;
+  readonly: boolean;
+  kind: "me" | "person" | "agent" | "routines";
+  props?: Record<string, string>;
+};
+type Devices = { devices: Device[]; server: string; username: string; enabled: boolean; lists?: PhoneList[] };
 type Created = { device: Device; server: string; username: string; password: string; profile: string };
 
 function deviceName(): string {
@@ -27,7 +35,7 @@ function download(profile: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-export function PhonePage({ agents, narrow }: { agents: string[]; narrow: boolean }) {
+export function PhonePage({ narrow }: { agents?: string[]; narrow: boolean }) {
   const [data, setData] = useState<Devices | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"profile" | "manual" | null>(null);
@@ -91,11 +99,25 @@ export function PhonePage({ agents, narrow }: { agents: string[]; narrow: boolea
     }
   };
 
-  const lists = [
-    { name: "Mine", does: "Your tasks. New events and reminders here become your tasks.", swatch: "phone-swatch-me" },
-    ...agents.map((a) => ({ name: a, does: `Add one here to give ${a} a task (it waits in triage).`, swatch: "phone-swatch-agent" })),
-    { name: "Agent routines", does: "The agents' recurring jobs. Read only.", swatch: "phone-swatch-job" },
-  ];
+  // The lists as the phone gets them: each its own colour (or the one set on
+  // the phone), so they can be told apart and hidden one by one.
+  const describe = (l: PhoneList) =>
+    l.kind === "me"
+      ? "Your tasks. New events and reminders here become your tasks."
+      : l.kind === "person"
+        ? `${l.displayname}'s tasks. Add one here to give it to them.`
+        : l.kind === "agent"
+          ? `Add one here to give ${l.name} a task (it waits in triage).`
+          : "Recurring jobs. Read only.";
+  const lists = (data?.lists ?? []).map((l) => ({
+    key: l.name,
+    name: l.props?.["D:displayname"] || l.displayname,
+    does: describe(l),
+    color: (l.props?.["ICAL:calendar-color"] || l.color).slice(0, 7),
+    dashed: l.readonly,
+    round: l.kind === "me" || l.kind === "person",
+    access: l.readonly ? "Read only" : "Calendar + Reminders",
+  }));
 
   return (
     <main className="board-main phone-main">
@@ -168,18 +190,24 @@ export function PhonePage({ agents, narrow }: { agents: string[]; narrow: boolea
               <h2 className="fw-t-label">What you'll see</h2>
               <ul className="phone-list">
                 {lists.map((l) => (
-                  <li key={l.name}>
-                    <span aria-hidden="true" className={`phone-swatch ${l.swatch}`} />
+                  <li key={l.key}>
+                    <span
+                      aria-hidden="true"
+                      className={l.dashed ? "phone-swatch phone-swatch-job" : "phone-swatch"}
+                      style={{ background: l.dashed ? "transparent" : l.color, borderColor: l.color, borderRadius: l.round ? 999 : 3 }}
+                    />
                     <span className="phone-list-text">
                       <span className="panel-strong">{l.name}</span>
                       <span className="fw-t-muted board-tiny">{l.does}</span>
                     </span>
-                    <Badge>{l.swatch === "phone-swatch-job" ? "Read only" : "Calendar + Reminders"}</Badge>
+                    <Badge>{l.access}</Badge>
                   </li>
                 ))}
               </ul>
               <p className="fw-help phone-p">
-                Moving a reminder to another list hands the task over. Deleting it takes it off the board.
+                Each list has its own colour; hide any of them in Calendar (Calendars) or Reminders. A colour or name you
+                change on the phone is kept. Moving a reminder to another list hands the task over; deleting it takes it off
+                the board.
               </p>
             </section>
 
