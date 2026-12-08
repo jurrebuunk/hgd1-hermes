@@ -1,7 +1,7 @@
 ---
 name: agent-boards
 description: Use to put work on another agent's kanban board (or your own) or on a person's board (Jurre's), to see what's on a board, or to move a task between columns.
-version: 1.1.0
+version: 1.2.0
 author: hgd1-hermes
 ---
 
@@ -17,12 +17,18 @@ agent-board add bob --title "jurrebuunk/brainstem#12: Fix the retry loop" --body
 agent-board move bob t_1234abcd ready    # triage, todo, ready, review, blocked, done, archived
 agent-board priority bob t_1234abcd 2    # 0 none, 1 low, 2 medium, 3 urgent
 agent-board show jurre                   # Jurre's own board (people's ids start with p_)
+agent-board schedule jurre p_1234abcd --at "2026-12-09 09:00"
+agent-board week jurre                   # what Jurre has with a time, this week
 ```
 
 Agents: **bob** builds (code, branches, pull requests); **bitch** oversees and talks to Jurre.
 
 ## People's boards
-People have their own boards too (`agent-board agents` lists them): Jurre's is `jurre`. Nobody runs a person's task: `ready` means they're on it. You keep track of them for Jurre: add what he asks you to put on his list, move his tasks when he says they're done or blocked, and remind him of what's waiting. Add to a person's board with `--ready` only when he said to; otherwise it waits in triage, like any task.
+People have their own boards too (`agent-board agents` lists them): Jurre's is `jurre`. Nobody runs a person's task: `ready` means they're on it. You keep track of them for Jurre:
+- Put on his board what he asks you to (`agent-board add jurre ...`, with `--ready` only when he said so), and move his tasks when he says they're done or blocked.
+- Plan them when he gives a time: `agent-board schedule jurre p_1234abcd --at "2026-12-09 09:00" --minutes 60` (it waits in Scheduled and moves to Ready then), or `--due 2026-12-11` for a deadline. `--clear` takes the time off. Times are local (Amsterdam).
+- `agent-board week jurre` shows what he has with a time this week (`--days 14` for longer); use it when he asks what's coming, or before you plan something new.
+- `agent-board assign <board> <id> <who>` hands a task to someone else: an agent (it starts when Ready) or a person. On another board it becomes a new task there; say its new id.
 
 ## Adding work
 - A task waits in **triage** until Jurre approves it on the board. Add it with `--ready` only when Jurre said to start now, or when it is urgent and you would otherwise start it yourself; then tell Jurre you did.

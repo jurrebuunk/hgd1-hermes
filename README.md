@@ -89,7 +89,8 @@ dates, the agents' cron jobs (read from each intake's `GET /jobs`, expanded
 by the board's own small cron parser) and task runs; layers switch people,
 agents and recurring jobs on and off, and your tasks without a time can be
 dragged onto the week. Phones get a week strip and the day as a list.
-**Phones** (`#/phone`, in the account menu): CalDAV for Calendar and
+bitch plans and tracks people's tasks with `agent-board schedule`, `assign`
+and `week`. **Phones** (`#/phone`, in the account menu): CalDAV for Calendar and
 Reminders. Radicale (`dav/`, image `ghcr.io/jurrebuunk/hgd1-hermes-dav`) keeps
 nothing: its plugins ask the board, on loopback (`board/dav.py`,
 `DAV_LISTEN_PORT`), for the lists (your board, each agent's, and the read-only
