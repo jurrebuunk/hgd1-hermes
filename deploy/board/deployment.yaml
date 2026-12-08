@@ -108,7 +108,7 @@ spec:
         # The page (board/web) and every agent's board through its kanban
         # intake (read-only token; moves with the move token). Built from board/ by board-image.yml.
         - name: board
-          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.11.0@sha256:487b5c89c5c8c0952f219123907b63a5e1006f849902121a9fc0b40f2f673486
+          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.11.1@sha256:4fbbfa154f8e7938b7341e751c483d80e99ae8b2a65785d1a209ab78c3e91016
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
@@ -142,7 +142,7 @@ spec:
         # CalDAV for phones (kanban.buunk.org/dav): Radicale keeps nothing;
         # its plugins use the board's loopback API above (board/dav.py).
         - name: dav
-          image: ghcr.io/jurrebuunk/hgd1-hermes-dav:0.1.0@sha256:3066c1cd62b383efdf379e1d533eb6f253f1aa99c789bcdd79b264c5b01f794a
+          image: ghcr.io/jurrebuunk/hgd1-hermes-dav:0.1.1@sha256:e15aeeedf95fc956fd8e7c7f345316cc3fa0409dab21ca7860e14e7c8ea89a83
           ports: [{ name: dav, containerPort: 5232 }]
           env:
             - { name: KANBAN_DAV_API, value: "http://127.0.0.1:8652" }
