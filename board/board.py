@@ -87,7 +87,7 @@ PEER_LISTEN = int(os.environ.get("PEER_LISTEN_PORT", "0"))
 # Radicale (../dav) in the same pod, on loopback only: dav.py's API.
 DAV_LISTEN = int(os.environ.get("DAV_LISTEN_PORT", "0"))
 DEVICE_PATH = re.compile(r"^/api/devices/(d_[0-9a-f]{8})/revoke$")
-DAV_PATH = re.compile(r"^/(items|move)/([a-z0-9][a-z0-9._-]{0,63})/([a-z0-9][a-z0-9._-]{0,63})(?:/([^/]{1,200}))?$")
+DAV_PATH = re.compile(r"^/(items|move|meta)/([a-z0-9][a-z0-9._-]{0,63})/([a-z0-9][a-z0-9._-]{0,63})(?:/([^/]{1,200}))?$")
 PEER_TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 PEER_PATH = re.compile(r"^/people/([a-z0-9][a-z0-9._-]{0,63})(/.*)$")
 # Any board's task for agents: /assign/<board>/<id>, /schedule/<board>/<id>.
@@ -1079,8 +1079,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/devices":
             user = self.who()
             items = dav.devices(user) if STORE and is_person(user) else []
-            self.send(200, "application/json", json.dumps({"devices": items, "server": dav.HOST,
-                                                           "username": user, "enabled": bool(STORE)}).encode())
+            lists = dav.collections(user) if STORE and is_person(user) else []
+            self.send(200, "application/json", json.dumps({"devices": items, "server": dav.HOST, "username": user,
+                                                           "enabled": bool(STORE), "lists": lists}).encode())
         elif path == "/api/me":
             self.send(200, "application/json", json.dumps(me(self.headers.get("Authorization", ""))).encode())
         elif self.path == "/api/board":
@@ -1241,6 +1242,8 @@ class DavHandler(BaseHTTPRequestHandler):
                 status, payload = dav.put(user, board_name, href, self.body() or "", who)
             elif what == "items" and self.command == "DELETE" and href:
                 status, payload = dav.delete(user, board_name, href, who)
+            elif what == "meta" and self.command == "PUT" and not href:
+                status, payload = dav.set_meta(user, board_name, json.loads(self.body() or "{}").get("props"))
             elif what == "move" and self.command == "POST" and href:
                 to = json.loads(self.body() or "{}").get("to")
                 status, payload = dav.move(user, board_name, href, to, who)
