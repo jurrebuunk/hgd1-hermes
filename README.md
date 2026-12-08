@@ -88,15 +88,8 @@ dates, the agents' cron jobs (read from each intake's `GET /jobs`, expanded
 by the board's own small cron parser) and task runs; layers switch people,
 agents and recurring jobs on and off, and your tasks without a time can be
 dragged onto the week. Phones get a week strip and the day as a list.
-**Reminders** (`board/reminders.py`): the board sends them as bitch, in each
-person's DM with her: "⏰ Now: …" when a planned ("start at") task starts, and
-from 08:00 (Europe/Amsterdam) one message a day with what is due today or
-overdue. bitch plans and tracks people's tasks with `agent-board schedule`,
-`assign` and `week`. Reminders are off until the optional Secret
-`kanban-board-matrix` (key `REMIND_TOKEN`: `@bitch:buunk.org`'s Matrix token,
-as `MATRIX_BITCH_TOKEN` in brainstem's `deploy/matrix.sops.yaml`) exists in
-`hermes-board`: add it as `deploy/board/matrix.sops.yaml` (and to
-`deploy/board/kustomization.yaml`), then restart the board. **Sessions** (`#/sessions`) lists
+bitch plans and tracks people's tasks with `agent-board schedule`, `assign`
+and `week`. **Sessions** (`#/sessions`) lists
 every agent's sessions, metadata only, and which ones it is working in now
 (active in the last 90 s, or a running board task's worker); "Show older"
 pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,

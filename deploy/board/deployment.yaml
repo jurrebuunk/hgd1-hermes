@@ -116,15 +116,6 @@ spec:
             # backed up to S3 by the restore and backup containers above.
             - { name: PEOPLE_DB, value: /data/people.db }
             - { name: PEOPLE_SNAPSHOT, value: /data/snap/people.db }
-            # Reminders of people's tasks, as bitch in their DM
-            # (board/reminders.py). Off until the optional Secret
-            # kanban-board-matrix (key REMIND_TOKEN: @bitch:buunk.org's Matrix
-            # token) exists; see README.md.
-            - { name: REMIND_HOMESERVER, value: "https://matrix.buunk.org" }
-            - { name: REMIND_DOMAIN, value: buunk.org }
-            - { name: REMIND_TZ, value: Europe/Amsterdam }
-            - name: REMIND_TOKEN
-              valueFrom: { secretKeyRef: { name: kanban-board-matrix, key: REMIND_TOKEN, optional: true } }
             # Agents with agent-board (bitch) manage people's boards here.
             - { name: PEER_LISTEN_PORT, value: "8651" }
             - name: KANBAN_PEER_TOKEN

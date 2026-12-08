@@ -30,8 +30,6 @@ People have their own boards too (`agent-board agents` lists them): Jurre's is `
 - `agent-board week jurre` shows what he has with a time this week (`--days 14` for longer); use it when he asks what's coming, or before you plan something new.
 - `agent-board assign <board> <id> <who>` hands a task to someone else: an agent (it starts when Ready) or a person. On another board it becomes a new task there; say its new id.
 
-Reminders go out by themselves once they're set up: the board sends them as you, in his DM: "⏰ Now: …" when a planned task starts, and each morning from 08:00 a list of what's due today or overdue. You don't send those yourself; when he answers one ("done", "later"), move or reschedule the task.
-
 ## Adding work
 - A task waits in **triage** until Jurre approves it on the board. Add it with `--ready` only when Jurre said to start now, or when it is urgent and you would otherwise start it yourself; then tell Jurre you did.
 - Write the body so the agent can start without asking anything: context, the task, done when, pointers (repo, issue or PR links). The agent won't see your conversation.

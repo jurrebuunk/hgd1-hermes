@@ -14,9 +14,7 @@ FROM python:3.14.10-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff
 LABEL org.opencontainers.image.source="https://github.com/jurrebuunk/hgd1-hermes" \
       org.opencontainers.image.description="Kanban board of the Hermes agents on hgd1"
 ENV PYTHONDONTWRITEBYTECODE=1 DIST=/app/dist
-# Local times for reminders (zoneinfo needs the time zone database).
-RUN apk add --no-cache tzdata
-COPY board.py people.py reminders.py /app/
+COPY board.py people.py /app/
 COPY --from=web /src/dist /app/dist
 USER 10000:10000
 EXPOSE 8080

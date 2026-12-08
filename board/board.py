@@ -66,7 +66,6 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import people
-import reminders
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = int(os.environ.get("LISTEN_PORT", "8080"))
@@ -596,36 +595,13 @@ def fire(board_name, task_id, now):
         return ("ready", board_name, task_id)
 
 
-def remind(items, passes):
-    """Reminders (reminders.py) for what this pass did: a person's task
-    whose start has come; and, every 10 passes, the day's due list."""
-    if not (STORE and reminders.enabled()):
-        return
-    for item in items:
-        if item[0] != "ready" or not is_person(item[1]):
-            continue
-        _, person, task_id = item[:3]
-        row, task = STORE.schedule_of(person, task_id), STORE.task(person, task_id)
-        if row and task:
-            done = reminders.now_reminder(STORE, person, task_id, task.get("title"), row)
-            if done:
-                print("remind " + " ".join(map(str, done)), flush=True)
-    if passes % 10 == 0:
-        for done in reminders.digests(STORE, merged()["tasks"]):
-            print("remind " + " ".join(map(str, done)), flush=True)
-
-
 def ticker():
-    passes = 0
     while True:
         try:
-            items = tick()
-            for item in items:
+            for item in tick():
                 print("schedule " + " ".join(str(x) for x in item), flush=True)
-            remind(items, passes)
         except Exception as error:  # keep ticking; the next pass tries again
             print(f"schedule ticker: {error!r}", flush=True)
-        passes += 1
         time.sleep(TICK_SECONDS)
 
 
