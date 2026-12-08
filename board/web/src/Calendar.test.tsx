@@ -353,5 +353,7 @@ describe("the calendar page", () => {
     // The tab bar has the calendar too.
     const tabs = screen.getByRole("navigation", { name: "Pages" });
     expect(within(tabs).getByRole("link", { name: "Calendar" }).getAttribute("aria-current")).toBe("page");
+    // The week is the title on phones too.
+    expect(screen.getByRole("heading", { level: 1, name: / – .* \d{4}$/ })).toBeTruthy();
   });
 });

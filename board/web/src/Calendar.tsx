@@ -417,9 +417,9 @@ export function CalendarPage({
     );
     return (
       <main className="board-main cal-main cal-mobile">
-        <div className="board-head-mobile">
-          <h1 className="fw-t-title">Calendar</h1>
-          <span className="fw-t-mono fw-t-muted board-small">{label}</span>
+        <div className="board-head-mobile cal-title">
+          {/* The week is the title on phones too, as on desktop. */}
+          <h1 className="fw-t-title">{label}</h1>
         </div>
         <div className="cal-strip" role="tablist" aria-label="Days">
           <Button variant="ghost" size="sm" iconOnly aria-label="Previous week" onClick={() => goWeek(-1)}>
