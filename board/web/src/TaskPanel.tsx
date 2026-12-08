@@ -611,7 +611,7 @@ export function TaskPanel({
               <Row label="When">
                 {narrow ? whenButton : (
                   <Popover trigger={whenButton} open={open === "when"} onOpenChange={openWhen} label="When"
-                    className="panel-pop panel-pop-wide">
+                    className="panel-pop panel-pop-when">
                     {whenPicker}
                   </Popover>
                 )}

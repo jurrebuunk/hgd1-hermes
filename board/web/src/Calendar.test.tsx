@@ -296,7 +296,8 @@ describe("the calendar page", () => {
     location.hash = "#/calendar";
     const calls = server({ items });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Calendar" })).toBeTruthy();
+    // The week is the page title, as designed (e.g. "7 – 13 December 2026").
+    expect(await screen.findByRole("heading", { level: 1, name: / – .* \d{4}$/ })).toBeTruthy();
     // This week, Monday to Monday.
     await waitFor(() => expect(calls.some((c) => c.url === `api/calendar?from=${at(7, 0)}&to=${at(14, 0)}`)).toBe(true));
     expect(screen.getByRole("link", { name: "Calendar" }).getAttribute("aria-current")).toBe("page");
@@ -352,5 +353,7 @@ describe("the calendar page", () => {
     // The tab bar has the calendar too.
     const tabs = screen.getByRole("navigation", { name: "Pages" });
     expect(within(tabs).getByRole("link", { name: "Calendar" }).getAttribute("aria-current")).toBe("page");
+    // The week is the title on phones too.
+    expect(screen.getByRole("heading", { level: 1, name: / – .* \d{4}$/ })).toBeTruthy();
   });
 });
