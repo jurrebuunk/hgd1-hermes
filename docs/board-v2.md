@@ -8,7 +8,7 @@ Calendar, Sessions, Connect your iPhone).
 
 1. Assign a task to a **person** (Jurre now, colleagues later) or an **agent**
    (bitch, bob) from the board, and change it later.
-2. bitch **manages people's tasks**: she sees them, reminds, reschedules, closes.
+2. bitch **manages people's tasks**: she sees them, plans, reschedules, closes.
 3. A **calendar** of everything with a time: my tasks, scheduled agent tasks,
    agent cron jobs, due dates, and agent runs as they happen.
 4. **CalDAV**: create and see tasks from the iPhone's Calendar and Reminders.
@@ -54,8 +54,8 @@ tasks alike (since 0.9.0).
 - `at` (start at): the board parks the task in `scheduled` (from triage
   through todo, since Hermes parks only from todo, ready, running or blocked).
   A ticker thread (every 30 s) moves it to `ready` at its start, once
-  (`fired_at`); the agent then picks it up. For a person's task, `ready` at
-  start time is bitch's cue to remind. Moving a waiting task by hand drops its
+  (`fired_at`); the agent then picks it up; for a person, it's simply on
+  their Ready list. Moving a waiting task by hand drops its
   start time; one moved by someone else (bitch's `agent-board`) before its
   start is left where it is.
 - `due` (due by): only shown on the calendar; the task stays where it is.
@@ -138,10 +138,9 @@ time, since task runs don't record the session id.
 - She can call the board's schedule API: an oauth2-proxy `skip_auth_routes`
   entry for `/agent-api/` checked against a new `KANBAN_SCHEDULE_TOKEN`, plus
   egress from bitch and ingress to `hermes-board`.
-- SOUL/skill: what people's tasks are, that she never does them herself, how to
-  remind (Matrix DM) and when to ask before rescheduling.
-- Cron job every 15 min: people's tasks that start or are due in the next
-  15 min → DM the person.
+- SOUL/skill: what people's tasks are, that she never does them herself, and
+  when to ask before rescheduling.
+- No reminders (decided 2026-12-08): no cron job, nothing sent to the DM.
 
 ### 5. CalDAV (phase 6)
 
@@ -191,7 +190,11 @@ time, since task runs don't record the session id.
    Calendar page (week 06–22, all-day row, layers, "yours, no time yet" to drag
    onto the week, details; phones: week strip and the day as a list). Day and
    month views are left for later.
-5. **bitch** manages people's tasks (section 4).
+5. **bitch** manages people's tasks (section 4). Board 0.10.0: `agent-board`
+   `assign`, `schedule` (`--at`, `--due`, `--clear`) and `week`, through the
+   board's peer port (`/assign`, `/schedule`, `/calendar`); her skill says how
+   to plan and track people's tasks. No reminders: Jurre decided against them
+   (2026-12-08).
 6. **CalDAV** for the iPhone (section 5).
 
 ## Phase 0 results (2026-12-07, live cluster)
@@ -217,7 +220,6 @@ time, since task runs don't record the session id.
 
 - Colleagues: which Keycloak group gets in besides `/admins`, and do they see
   every agent's tasks or only their own and the shared ones?
-- Reminders: Matrix DM from bitch, or also something else?
 - CalDAV reach: does the iPhone always run WARP?
 - ~~Schedule store: PVC is enough, or back it up to S3?~~ Settled in 0.9.0:
   it is a table in the people database, backed up to S3 with it.

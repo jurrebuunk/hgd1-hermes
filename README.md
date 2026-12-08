@@ -88,7 +88,8 @@ dates, the agents' cron jobs (read from each intake's `GET /jobs`, expanded
 by the board's own small cron parser) and task runs; layers switch people,
 agents and recurring jobs on and off, and your tasks without a time can be
 dragged onto the week. Phones get a week strip and the day as a list.
-**Sessions** (`#/sessions`) lists
+bitch plans and tracks people's tasks with `agent-board schedule`, `assign`
+and `week`. **Sessions** (`#/sessions`) lists
 every agent's sessions, metadata only, and which ones it is working in now
 (active in the last 90 s, or a running board task's worker); "Show older"
 pages back 50 at a time. The page asks `GET /api/sessions` every 30 seconds,

@@ -847,5 +847,54 @@ class ScheduleHttp(unittest.TestCase):
         self.assertIn("unschedule bob/t_1 by jurre: 200", logged)
 
 
+class PeerBoardRoutes(unittest.TestCase):
+    """agent-board's assign, schedule and week: the board's own logic."""
+
+    def test_routes_reach_update_schedule_and_calendar(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+        calls = []
+        patches = [
+            mock.patch.object(board, "STORE", board.people.Store(":memory:")),
+            mock.patch.object(board, "PEER_TOKEN", "peer"),
+            mock.patch.object(board, "update", lambda *a: (calls.append(("update",) + a), (200, {"agent": "bob"}))[1]),
+            mock.patch.object(board, "put_schedule", lambda *a, **k: (calls.append(("put",) + a + (k["who"],)), (200, {}))[1]),
+            mock.patch.object(board, "delete_schedule", lambda *a, **k: (calls.append(("delete",) + a), (200, {}))[1]),
+            mock.patch.object(board, "calendar", lambda q: (calls.append(("calendar", q)), (200, {"items": []}))[1]),
+            mock.patch("builtins.print"),
+        ]
+        for p in patches:
+            p.start()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), board.PeerHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def call(method, path, body=None, token="peer"):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+            conn.request(method, path, body=json.dumps(body).encode() if body is not None else None,
+                         headers={"Authorization": f"Bearer {token}"})
+            r = conn.getresponse()
+            r.read()
+            return r.status
+
+        try:
+            self.assertEqual(call("POST", "/assign/jurre/p_1", {"assignee": {"kind": "agent", "name": "bob"}}), 200)
+            self.assertEqual(call("PUT", "/schedule/bob/t_1", {"kind": "due", "start": 5}), 200)
+            self.assertEqual(call("DELETE", "/schedule/bob/t_1"), 200)
+            self.assertEqual(call("GET", "/calendar?from=1&to=2"), 200)
+            self.assertEqual(call("GET", "/assign/bob/t_1"), 405)
+            self.assertEqual(call("PUT", "/schedule/bob/t_1", {"kind": "due", "start": 5}, token="nope"), 401)
+        finally:
+            server.shutdown()
+            for p in patches:
+                p.stop()
+        self.assertEqual(calls, [
+            ("update", "jurre", "p_1", {"assignee": {"kind": "agent", "name": "bob"}}),
+            ("put", "bob", "t_1", {"kind": "due", "start": 5}, "agent"),
+            ("delete", "bob", "t_1"),
+            ("calendar", {"from": ["1"], "to": ["2"]}),
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()
