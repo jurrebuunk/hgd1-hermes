@@ -191,7 +191,13 @@ time, since task runs don't record the session id.
    Calendar page (week 06–22, all-day row, layers, "yours, no time yet" to drag
    onto the week, details; phones: week strip and the day as a list). Day and
    month views are left for later.
-5. **bitch** manages people's tasks (section 4).
+5. **bitch** manages people's tasks (section 4). Board 0.10.0: `agent-board`
+   `assign`, `schedule` (`--at`, `--due`, `--clear`) and `week`, through the
+   board's peer port (`/assign`, `/schedule`, `/calendar`); her skill says how
+   to plan and track people's tasks. bitch has no cron and no Matrix of her
+   own, so the board sends the reminders, as her, in the person's DM ("⏰ Now"
+   when a start-at task starts; a daily due list from 08:00), each once.
+   Reminders need the Secret `kanban-board-matrix` (see README).
 6. **CalDAV** for the iPhone (section 5).
 
 ## Phase 0 results (2026-12-07, live cluster)

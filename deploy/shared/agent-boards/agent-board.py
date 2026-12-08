@@ -16,12 +16,25 @@ for and its priority; it can't edit or delete them.
                                               unless --ready (only when Jurre said so)
   agent-board move <agent> <id> <status>      triage, todo, ready, review, blocked, done, archived
   agent-board priority <agent> <id> <n>       0 (none) .. 3 (urgent)
+  agent-board assign <agent> <id> <who>       another agent or a person (username); another
+                                              board gets a copy, the original is archived
+  agent-board schedule <agent> <id> --at "YYYY-MM-DD HH:MM" [--minutes N]
+  agent-board schedule <agent> <id> --due YYYY-MM-DD[ HH:MM]
+  agent-board schedule <agent> <id> --clear   start at (parks it until then), due by, or no time
+  agent-board week [<who>] [--days N]         what has a time, from today (local time)
+
+Times are local (AGENT_BOARD_TZ, default Europe/Amsterdam). assign, schedule
+and week go through the kanban board (it keeps the times), on the same port
+as people's boards.
 """
 import argparse
 import json
 import os
 import re
 import sys
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import urllib.error
 import urllib.request
 
@@ -30,6 +43,7 @@ URL = os.environ.get("AGENT_BOARD_URL", "http://hermes.hermes-{agent}.svc.cluste
 # People's boards on the kanban board: /people/<username>/board, /tasks, ...
 PEOPLE_URL = os.environ.get("AGENT_BOARD_PEOPLE_URL", "http://kanban-board.hermes-board.svc.cluster.local:8651")
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+TZ = ZoneInfo(os.environ.get("AGENT_BOARD_TZ", "Europe/Amsterdam"))
 MOVE_TO = ["triage", "todo", "ready", "review", "blocked", "done", "archived"]
 TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 ME = os.environ.get("POD_NAMESPACE", "").removeprefix("hermes-") or "an agent"
@@ -41,6 +55,44 @@ def url(agent, path):
     if USERNAME.match(agent):
         return f"{PEOPLE_URL}/people/{agent}{path}"
     sys.exit(f"unknown board {agent!r}: an agent ({', '.join(AGENTS)}) or a person's lowercase username")
+
+
+def board_call(method, path, body=None):
+    """The kanban board's own API for agents (assign, schedule, calendar)."""
+    if not TOKEN:
+        sys.exit("no KANBAN_PEER_TOKEN in this pod: agent boards aren't set up")
+    request = urllib.request.Request(
+        PEOPLE_URL + path, method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read()).get("error")
+        except ValueError:
+            detail = error.reason
+        sys.exit(f"kanban board: HTTP {error.code}: {detail}")
+    except OSError as error:
+        sys.exit(f"kanban board unreachable: {error}")
+
+
+def local(text):
+    """Unix seconds of a local "YYYY-MM-DD[ HH:MM]"; a date alone is the end of that day."""
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            when = datetime.strptime(text.strip(), fmt)
+        except ValueError:
+            continue
+        if fmt == "%Y-%m-%d":
+            when = when.replace(hour=23, minute=59)
+        return int(when.replace(tzinfo=TZ).timestamp())
+    sys.exit(f"bad time {text!r}: use YYYY-MM-DD HH:MM or YYYY-MM-DD (local time)")
+
+
+def shown(ts):
+    return datetime.fromtimestamp(ts, TZ).strftime("%a %d %b %H:%M")
 
 
 def people():
@@ -110,6 +162,21 @@ def main():
     prio.add_argument("agent")
     prio.add_argument("id")
     prio.add_argument("priority", type=int, choices=range(0, 4))
+    assign = sub.add_parser("assign")
+    assign.add_argument("agent")
+    assign.add_argument("id")
+    assign.add_argument("who")
+    sched = sub.add_parser("schedule")
+    sched.add_argument("agent")
+    sched.add_argument("id")
+    when = sched.add_mutually_exclusive_group(required=True)
+    when.add_argument("--at", help='start at "YYYY-MM-DD HH:MM" (local)')
+    when.add_argument("--due", help="due by YYYY-MM-DD[ HH:MM] (local)")
+    when.add_argument("--clear", action="store_true", help="no time")
+    sched.add_argument("--minutes", type=int, default=60, help="how long, for --at (default 60)")
+    week = sub.add_parser("week")
+    week.add_argument("who", nargs="?")
+    week.add_argument("--days", type=int, default=7)
     args = parser.parse_args()
 
     if args.command == "agents":
@@ -149,6 +216,41 @@ def main():
     elif args.command == "move":
         moved = call(args.agent, "PATCH", f"/tasks/{args.id}", {"status": args.status}).get("task", {})
         print(f"moved {args.id} on {args.agent}'s board to {moved.get('status', args.status)}")
+    elif args.command == "assign":
+        kind = "agent" if args.who in AGENTS else "person"
+        if kind == "person" and not USERNAME.match(args.who):
+            sys.exit(f"{args.who!r} is neither an agent ({', '.join(AGENTS)}) nor a lowercase username")
+        result = board_call("POST", f"/assign/{args.agent}/{args.id}", {"assignee": {"kind": kind, "name": args.who}})
+        task = result.get("task") or {}
+        if result.get("agent") != args.agent:
+            print(f"moved {args.id} from {args.agent}'s board to {result.get('agent')}'s as {task.get('id')}"
+                  + (f" ({result['warning']})" if result.get("warning") else ""))
+        else:
+            print(f"assigned {args.id} on {args.agent}'s board to {args.who}")
+    elif args.command == "schedule":
+        if args.clear:
+            board_call("DELETE", f"/schedule/{args.agent}/{args.id}")
+            print(f"{args.id} on {args.agent}'s board has no time now")
+        else:
+            kind, start = ("at", local(args.at)) if args.at else ("due", local(args.due))
+            body = {"kind": kind, "start": start}
+            if kind == "at":
+                body["end"] = start + max(1, args.minutes) * 60
+            board_call("PUT", f"/schedule/{args.agent}/{args.id}", body)
+            print(f"{args.id} on {args.agent}'s board: " + (f"starts {shown(start)}" if kind == "at" else f"due {shown(start)}"))
+    elif args.command == "week":
+        start = int(datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        end = start + max(1, min(args.days, 62)) * 86400
+        items = board_call("GET", f"/calendar?from={start}&to={end}").get("items", [])
+        items = [i for i in items if i.get("type") in ("task", "job")
+                 and (not args.who or args.who in (i.get("person"), i.get("board")))]
+        if not items:
+            print("nothing with a time" + (f" for {args.who}" if args.who else ""))
+        for i in sorted(items, key=lambda i: i["start"]):
+            what = "due" if i.get("kind") == "due" else ("job" if i["type"] == "job" else "at")
+            who = i.get("person") or i.get("board")
+            ident = f"  {i.get('board')}/{i.get('id')}" if i["type"] == "task" else ""
+            print(f"{shown(i['start'])}  {what:3}  {who}: {i.get('title') or i.get('name', '')}{ident}")
     elif args.command == "priority":
         call(args.agent, "PATCH", f"/tasks/{args.id}", {"priority": args.priority})
         print(f"set {args.id} on {args.agent}'s board to priority {args.priority}")

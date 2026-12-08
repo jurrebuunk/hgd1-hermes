@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS schedule (
     fired_at   INTEGER,
     PRIMARY KEY (board, task_id)
 );
+-- Reminders sent (reminders.py), so each goes out once.
+CREATE TABLE IF NOT EXISTS reminders (
+    board   TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    key     TEXT NOT NULL,
+    sent_at INTEGER NOT NULL,
+    PRIMARY KEY (board, task_id, key)
+);
 """
 
 
@@ -221,6 +229,17 @@ class Store:
                             (to_board, to_id, board, task_id))
         self.save()
         return self.schedule_of(to_board, to_id)
+
+    def reminded(self, board, task_id, key):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM reminders WHERE board = ? AND task_id = ? AND key = ?",
+                                   (board, task_id, key)).fetchone() is not None
+
+    def remind(self, board, task_id, key):
+        with self.lock:
+            self.db.execute("INSERT OR IGNORE INTO reminders (board, task_id, key, sent_at) VALUES (?, ?, ?, ?)",
+                            (board, task_id, key, int(time.time())))
+        self.save()
 
     def save(self):
         """Copy the database to the snapshot the backup sidecar uploads."""

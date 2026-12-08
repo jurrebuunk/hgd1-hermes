@@ -66,6 +66,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import people
+import reminders
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = int(os.environ.get("LISTEN_PORT", "8080"))
@@ -85,6 +86,8 @@ STORE = people.Store(PEOPLE_DB, os.environ.get("PEOPLE_SNAPSHOT") or None) if PE
 PEER_LISTEN = int(os.environ.get("PEER_LISTEN_PORT", "0"))
 PEER_TOKEN = os.environ.get("KANBAN_PEER_TOKEN", "")
 PEER_PATH = re.compile(r"^/people/([a-z0-9][a-z0-9._-]{0,63})(/.*)$")
+# Any board's task for agents: /assign/<board>/<id>, /schedule/<board>/<id>.
+PEER_TASK_PATH = re.compile(r"^/(assign|schedule)/([a-z0-9][a-z0-9._-]{0,63})/([A-Za-z0-9_.:-]{1,128})$")
 # A person's Keycloak username, as Hermes stores it in assignee.
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 # What an agent's own tasks carry as assignee (its profile).
@@ -593,13 +596,36 @@ def fire(board_name, task_id, now):
         return ("ready", board_name, task_id)
 
 
+def remind(items, passes):
+    """Reminders (reminders.py) for what this pass did: a person's task
+    whose start has come; and, every 10 passes, the day's due list."""
+    if not (STORE and reminders.enabled()):
+        return
+    for item in items:
+        if item[0] != "ready" or not is_person(item[1]):
+            continue
+        _, person, task_id = item[:3]
+        row, task = STORE.schedule_of(person, task_id), STORE.task(person, task_id)
+        if row and task:
+            done = reminders.now_reminder(STORE, person, task_id, task.get("title"), row)
+            if done:
+                print("remind " + " ".join(map(str, done)), flush=True)
+    if passes % 10 == 0:
+        for done in reminders.digests(STORE, merged()["tasks"]):
+            print("remind " + " ".join(map(str, done)), flush=True)
+
+
 def ticker():
+    passes = 0
     while True:
         try:
-            for item in tick():
+            items = tick()
+            for item in items:
                 print("schedule " + " ".join(str(x) for x in item), flush=True)
+            remind(items, passes)
         except Exception as error:  # keep ticking; the next pass tries again
             print(f"schedule ticker: {error!r}", flush=True)
+        passes += 1
         time.sleep(TICK_SECONDS)
 
 
@@ -1089,7 +1115,17 @@ class PeerHandler(BaseHTTPRequestHandler):
         if self.command == "GET" and path == "/people":
             self.reply(200, {"people": [p for p in STORE.boards() if is_person(p)]})
             return
+        if self.command == "GET" and path == "/calendar":
+            self.reply(*calendar(urllib.parse.parse_qs(self.path.partition("?")[2])))
+            return
+        board_match = PEER_TASK_PATH.match(path)
+        if board_match:
+            self.board_task(*board_match.groups())
+            return
         match = PEER_PATH.match(path)
+        if match and self.command not in ("GET", "POST", "PATCH"):
+            self.reply(405, {"error": "method not allowed"})
+            return
         if not match or not is_person(match.group(1)):
             self.reply(404, {"error": "not found (a person's board is /people/<username>/...)"})
             return
@@ -1109,12 +1145,38 @@ class PeerHandler(BaseHTTPRequestHandler):
         print(f"people {self.command} {person}{rest}: {status}", flush=True)
         self.reply(status, payload)
 
-    do_GET = do_POST = do_PATCH = handle_any
+    def read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= people.MAX_TEXT * 2:
+            self.reply(400, {"error": "body must be JSON"})
+            return None
+        try:
+            return json.loads(self.rfile.read(length))
+        except ValueError:
+            self.reply(400, {"error": "invalid JSON"})
+            return None
 
-    def do_PUT(self):
-        self.reply(405, {"error": "method not allowed"})
+    def board_task(self, what, board_name, task_id):
+        """Any board's task, as on the page: POST /assign (assignee and/or
+        priority; another board copies and archives), PUT and DELETE /schedule."""
+        if what == "assign" and self.command == "POST":
+            body = self.read_body()
+            if body is None:
+                return
+            status, payload = update(board_name, task_id, body)
+        elif what == "schedule" and self.command == "PUT":
+            body = self.read_body()
+            if body is None:
+                return
+            status, payload = put_schedule(board_name, task_id, body, who="agent")
+        elif what == "schedule" and self.command == "DELETE":
+            status, payload = delete_schedule(board_name, task_id, who="agent")
+        else:
+            status, payload = 405, {"error": "method not allowed"}
+        print(f"agent {self.command} {what} {board_name}/{task_id}: {status}", flush=True)
+        self.reply(status, payload)
 
-    do_DELETE = do_PUT
+    do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = handle_any
 
 
 if __name__ == "__main__":
