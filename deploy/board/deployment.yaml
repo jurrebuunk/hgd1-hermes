@@ -108,7 +108,7 @@ spec:
         # The page (board/web) and every agent's board through its kanban
         # intake (read-only token; moves with the move token). Built from board/ by board-image.yml.
         - name: board
-          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.9.1@sha256:9e2a842fd911cf3021018d5e4934f459ca7febfa3c754ab9462c3e4173de32da
+          image: ghcr.io/jurrebuunk/hgd1-hermes-board:0.11.0@sha256:487b5c89c5c8c0952f219123907b63a5e1006f849902121a9fc0b40f2f673486
           env:
             # One per agent in ../kustomization.yaml, by namespace hermes-<name>.
             - { name: AGENTS, value: bitch bob }
@@ -116,6 +116,10 @@ spec:
             # backed up to S3 by the restore and backup containers above.
             - { name: PEOPLE_DB, value: /data/people.db }
             - { name: PEOPLE_SNAPSHOT, value: /data/snap/people.db }
+            # Phones (the dav container below, at kanban.buunk.org/dav): the
+            # board's CalDAV API on loopback, and the host phones are given.
+            - { name: DAV_LISTEN_PORT, value: "8652" }
+            - { name: DAV_HOST, value: kanban.buunk.org }
             # Agents with agent-board (bitch) manage people's boards here.
             - { name: PEER_LISTEN_PORT, value: "8651" }
             - name: KANBAN_PEER_TOKEN
@@ -135,7 +139,26 @@ spec:
             limits: { memory: 128Mi }
           volumeMounts:
             - { name: data, mountPath: /data }
+        # CalDAV for phones (kanban.buunk.org/dav): Radicale keeps nothing;
+        # its plugins use the board's loopback API above (board/dav.py).
+        - name: dav
+          image: ghcr.io/jurrebuunk/hgd1-hermes-dav:0.1.0@sha256:3066c1cd62b383efdf379e1d533eb6f253f1aa99c789bcdd79b264c5b01f794a
+          ports: [{ name: dav, containerPort: 5232 }]
+          env:
+            - { name: KANBAN_DAV_API, value: "http://127.0.0.1:8652" }
+            - { name: HOME, value: /tmp }
+          readinessProbe:
+            tcpSocket: { port: dav }
+            periodSeconds: 30
+          securityContext: *security
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 192Mi }
+          volumeMounts:
+            - { name: dav-tmp, mountPath: /tmp }
       volumes:
+        - name: dav-tmp
+          emptyDir: { sizeLimit: 32Mi }
         - name: config
           configMap: { name: kanban-board }
         # A cache of the S3 backup, like the agents' homes.

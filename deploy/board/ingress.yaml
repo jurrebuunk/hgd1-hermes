@@ -15,6 +15,14 @@ spec:
     - host: kanban.buunk.org
       http:
         paths:
+          # CalDAV for phones: Radicale, logged in with the board's app
+          # passwords (CalDAV clients can't do OIDC, so not OAuth2 Proxy).
+          - path: /dav
+            pathType: Prefix
+            backend: { service: { name: kanban-board, port: { number: 5232 } } }
+          - path: /.well-known/caldav
+            pathType: Exact
+            backend: { service: { name: kanban-board, port: { number: 5232 } } }
           - path: /
             pathType: Prefix
             backend: { service: { name: kanban-board, port: { number: 80 } } }
