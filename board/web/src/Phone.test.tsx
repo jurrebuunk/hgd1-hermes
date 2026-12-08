@@ -17,14 +17,14 @@ function server() {
         if (url === "api/devices") {
           const device = { id: "d_00000002", name: "Phone", created_at: Date.now() / 1000, last_used: null };
           devices = [...devices, device];
-          return json(200, { device, server: "dav.buunk.org", username: "jurre", password: "abc123-def456", profile: "<plist/>" });
+          return json(200, { device, server: "kanban.buunk.org", username: "jurre", password: "abc123-def456", profile: "<plist/>" });
         }
         if (url.endsWith("/revoke")) {
           devices = devices.filter((d) => !url.includes(d.id));
           return json(200, { ok: true });
         }
       }
-      if (url === "api/devices") return json(200, { devices, server: "dav.buunk.org", username: "jurre", enabled: true });
+      if (url === "api/devices") return json(200, { devices, server: "kanban.buunk.org", username: "jurre", enabled: true });
       if (url === "api/board") return json(200, { agents: [{ name: "bitch", ok: true, error: null }, { name: "bob", ok: true, error: null }], columns: [], tasks: [], people: true, people_boards: [] });
       if (url === "api/me") return json(200, { name: "Jurre", username: "jurre", email: "", picture: "" });
       return json(404, { error: "not found" });
@@ -63,7 +63,7 @@ describe("your phone", () => {
   it("shows a manual app password once, and revokes a device after asking", async () => {
     const posts = server();
     render(<App />);
-    await screen.findByText("dav.buunk.org");
+    await screen.findByText("kanban.buunk.org");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Make an app password" }));
     });

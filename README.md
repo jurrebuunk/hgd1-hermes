@@ -91,7 +91,8 @@ agents and recurring jobs on and off, and your tasks without a time can be
 dragged onto the week. Phones get a week strip and the day as a list.
 bitch plans and tracks people's tasks with `agent-board schedule`, `assign`
 and `week`. **Phones** (`#/phone`, in the account menu): CalDAV for Calendar and
-Reminders. Radicale (`dav/`, image `ghcr.io/jurrebuunk/hgd1-hermes-dav`) keeps
+Reminders, at `kanban.buunk.org/dav` (over WARP, like the board; the ingress
+sends `/dav` and `/.well-known/caldav` to Radicale, not OAuth2 Proxy). Radicale (`dav/`, image `ghcr.io/jurrebuunk/hgd1-hermes-dav`) keeps
 nothing: its plugins ask the board, on loopback (`board/dav.py`,
 `DAV_LISTEN_PORT`), for the lists (your board, each agent's, and the read-only
 "Agent routines") and the tasks as iCalendar, and turn what the phone changes

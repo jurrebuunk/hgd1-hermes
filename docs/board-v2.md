@@ -201,8 +201,8 @@ time, since task runs don't record the session id.
    no VALARMs. Phones' own hrefs are kept (`dav_refs`). Agents' titles and
    descriptions can't be edited from a phone (the intake doesn't); a phone's
    edit is ignored and the board's version comes back. New items on an
-   agent's list wait in triage. Still to do: the Radicale container, Service
-   port, and the `dav.buunk.org` route (WARP or public: the open question).
+   agent's list wait in triage. Served at `kanban.buunk.org/dav` over WARP
+   (Radicale's `script_name`); `dav.buunk.org` stays free for something else.
 
 ## Phase 0 results (2026-12-07, live cluster)
 

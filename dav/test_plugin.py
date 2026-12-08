@@ -97,11 +97,13 @@ for _ in range(100):
         time.sleep(0.1)
 
 
-def dav(method, path, body=None, password="app-pass", headers=None):
+def dav(method, path, body=None, password="app-pass", headers=None, prefix="/dav"):
+    """A request as Traefik passes it on: under /dav, with X-Forwarded-For."""
     conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
     auth = base64.b64encode(f"jurre:{password}".encode()).decode()
-    conn.request(method, path, body=body.encode() if body else None,
-                 headers={"Authorization": f"Basic {auth}", **(headers or {})})
+    conn.request(method, prefix + path, body=body.encode() if body else None,
+                 headers={"Authorization": f"Basic {auth}", "X-Forwarded-For": "10.0.0.1",
+                          "X-Forwarded-Proto": "https", **(headers or {})})
     r = conn.getresponse()
     return r.status, r.read().decode()
 
@@ -137,7 +139,7 @@ class Plugin(unittest.TestCase):
         self.assertIn(status, (201, 204))
         self.assertIn(("PUT", "/items/jurre/jurre/new-1.ics"), SEEN)
         status, _ = dav("MOVE", "/jurre/jurre/new-1.ics",
-                        headers={"Destination": f"http://127.0.0.1:{PORT}/jurre/bob/new-1.ics"})
+                        headers={"Destination": f"http://127.0.0.1:{PORT}/dav/jurre/bob/new-1.ics"})
         self.assertIn(status, (201, 204))
         self.assertIn("new-1.ics", ITEMS["bob"])
         self.assertEqual(dav("DELETE", "/jurre/bob/new-1.ics")[0], 200)
@@ -145,6 +147,15 @@ class Plugin(unittest.TestCase):
         # The board refuses: the phone gets an error, nothing is stored here.
         self.assertGreaterEqual(dav("PUT", "/jurre/routines/x.ics", TODO.format(uid="x", title="x"),
                                     headers={"Content-Type": "text/calendar"})[0], 400)
+
+    def test_served_under_dav_and_found_from_well_known(self):
+        status, xml = dav("PROPFIND", "/jurre/", PROPFIND, headers={"Depth": "1"})
+        self.assertIn("<href>/dav/jurre/jurre/</href>", xml)
+        # A phone given only the host name asks /.well-known/caldav first.
+        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+        conn.request("PROPFIND", "/.well-known/caldav", headers={"X-Forwarded-For": "10.0.0.1"})
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.getheader("Location")), (301, "/dav/"))
 
     def test_someone_elses_lists_are_not_there(self):
         self.assertIn(dav("PROPFIND", "/rinze/", PROPFIND, headers={"Depth": "1"})[0], (403, 404))

@@ -1,5 +1,6 @@
 """CalDAV for phones: the board's tasks as iCalendar, for the Radicale server
-in the same pod (../dav), plus app passwords and the iPhone profile.
+in the same pod (../dav, at kanban.buunk.org/dav), plus app passwords and the
+iPhone profile.
 
 Each person who connects sees lists (calendars) named after boards: their
 own board, and each agent's. Every open task is a VTODO (Reminders on an
@@ -38,7 +39,9 @@ from zoneinfo import ZoneInfo
 
 B = None  # board.py, set by attach()
 
-HOST = os.environ.get("DAV_HOST", "dav.buunk.org")
+# Phones reach Radicale on the board's own host, under /dav.
+HOST = os.environ.get("DAV_HOST", "kanban.buunk.org")
+PREFIX = "/dav"
 TZ = ZoneInfo(os.environ.get("DAV_TZ", "Europe/Amsterdam"))
 ROUTINES = "routines"
 DONE_DAYS = 14          # done tasks stay on the phone this long
@@ -147,7 +150,7 @@ def profile(user, password, device):
       <key>CalDAVUseSSL</key><true/>
       <key>CalDAVUsername</key><string>{x(user)}</string>
       <key>CalDAVPassword</key><string>{x(password)}</string>
-      <key>CalDAVPrincipalURL</key><string>https://{x(HOST)}/{x(user)}/</string>
+      <key>CalDAVPrincipalURL</key><string>https://{x(HOST)}{PREFIX}/{x(user)}/</string>
       <key>PayloadDescription</key><string>Kanban tasks in Calendar and Reminders</string>
       <key>PayloadDisplayName</key><string>Kanban ({x(device["name"])})</string>
       <key>PayloadIdentifier</key><string>org.buunk.kanban.caldav.{account_id}</string>
