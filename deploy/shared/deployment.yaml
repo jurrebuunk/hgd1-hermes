@@ -64,9 +64,9 @@ spec:
               cp /usr/local/bin/rclone /tools/rclone
               dirs=$(rclone lsf --dirs-only "s3:$BUCKET")
               if printf '%s\n' "$dirs" | grep -qx "$POD_NAMESPACE/"; then
-                # Not Hermes's cache (scratch, spillover): it filled bob's home
-                # past its limit and came back with every restore.
-                rclone copy --fast-list --exclude "/cache/**" "s3:$BUCKET/$POD_NAMESPACE/files" /opt/data
+                # Not Hermes's cache (scratch, spillover) or npm's: they filled
+                # bob's home past its limit and came back with every restore.
+                rclone copy --fast-list --exclude "/cache/**" --exclude "/home/.npm/**" --exclude "/.npm/**" "s3:$BUCKET/$POD_NAMESPACE/files" /opt/data
                 rclone copy --fast-list "s3:$BUCKET/$POD_NAMESPACE/db" /opt/data
                 echo "restored s3:$BUCKET/$POD_NAMESPACE"
               else
@@ -122,6 +122,8 @@ spec:
               - /audio_cache/**
               - /.cache/**
               - /cache/**
+              - /home/.npm/**
+              - /.npm/**
               - /.nix-profile
               - /.nix-defexpr/**
               - /.local/state/nix/**
@@ -200,6 +202,8 @@ spec:
             - { name: NIX_PATH, value: "nixpkgs=flake:nixpkgs" }
             # Tool caches (nix, pip, ...) belong with the store, not in the backed-up home.
             - { name: XDG_CACHE_HOME, value: /nix/cache }
+            # npm ignores XDG_CACHE_HOME; its cache (~800 MB on bob) filled the home.
+            - { name: npm_config_cache, value: /nix/cache/npm }
             - name: NIX_CONFIG
               value: |
                 experimental-features = nix-command flakes
